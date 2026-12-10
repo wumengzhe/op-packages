@@ -17,7 +17,7 @@ on:
       ssh:
         description: 'ssh'
         required: false
-        default: 'true'
+        default: 'false'
   watch:
     types: started
   repository_dispatch:
@@ -636,6 +636,21 @@ jobs:
         git add .
         git commit -m "${Emoji[$[$RANDOM % ${#Emoji[@]}]]} Sync $(date +%Y-%m-%d" "%H:%M:%S)"
         git push -f
+
+    - name: Trigger package build
+      if: success()
+      env:
+        DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+      run: |
+        if [ -z "$DISPATCH_TOKEN" ]; then
+          echo "DISPATCH_TOKEN not set, skip downstream trigger"
+          exit 0
+        fi
+        curl -fsS -X POST \
+          -H "Accept: application/vnd.github+json" \
+          -H "Authorization: Bearer $DISPATCH_TOKEN" \
+          "https://api.github.com/repos/wumengzhe/packages-compile/dispatches" \
+          -d '{"event_type":"op-packages-updated","client_payload":{"target":"aarch64_cortex-a53"}}'
 
     - name: Delete workflow runs
       uses: Mattraks/delete-workflow-runs@main
