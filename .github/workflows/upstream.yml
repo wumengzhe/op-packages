@@ -631,6 +631,7 @@ jobs:
         # Stale patches that no longer match their (auto-bumped) sources and
         # hard-fail every build: remove them so the packages get another chance
         rm -f amule/patches/001_amule-dlp.patch \
+              amule/patches/002_enable_upnp_cross_compile.patch \
               baidupcs-go/patches/010-fix-go-runtime-linkname.patch \
               beszel-agent/patches/upstreamed-markers.txt \
               cpulimit/patches/010-gcc14.patch \
@@ -648,6 +649,18 @@ jobs:
         # tinyfecvpn: with ccache enabled TARGET_CXX contains a space, which
         # splits the unquoted make argument into a bogus build target
         sed -i 's/cc_cross=$(TARGET_CXX)/cc_cross="$(TARGET_CXX)"/' tinyfecvpn/Makefile
+        # tinyfecvpn: upstream dropped the value of nolimit_cross, leaving a
+        # bare word that make treats as a goal ("No rule to make target")
+        sed -i 's/^\tnolimit_cross$/\tnolimit_cross="$(TARGET_CC)"/' tinyfecvpn/Makefile
+        # polipo: upstream project is dead, the jussieu.fr source URL serves
+        # non-garbage but non-gzip bytes and PKG_HASH:=skip caches them forever;
+        # drop the package entirely
+        rm -rf polipo
+        # upx-static: the per-ARCH table has no aarch64 entry, so PKG_ARCH
+        # stays empty and the URL becomes upx-3.96-_linux.tar.xz (404 HTML).
+        # upx v3.96 ships arm64_linux, so map aarch64 -> arm64.
+        grep -q 'ARCH),aarch64' upx-static/Makefile || \
+          sed -i '/^PKG_FILE:=/i\ifeq ($(ARCH),aarch64)\nPKG_ARCH:=arm64\nendif' upx-static/Makefile
 
     - name: Apply
       run: |
