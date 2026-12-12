@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libvirt
 PKG_VERSION:=11.10.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://libvirt.org/sources/
@@ -94,7 +94,7 @@ MESON_ARGS += \
 	-Ddriver_vbox=disabled \
 	-Ddriver_vmware=disabled \
 	-Dstorage_dir=enabled \
-	-Dstorage_disk=enabled \
+	-Dstorage_disk=disabled \
 	-Dstorage_fs=enabled \
 	-Dstorage_lvm=enabled \
 	-Dstorage_mpath=auto \
