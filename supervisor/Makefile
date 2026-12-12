@@ -8,8 +8,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=supervisor
-PKG_VERSION:=4.2.9
-PKG_RELEASE:=2
+PKG_VERSION:=4.3.0
+PKG_RELEASE:=3
 
 PYPI_NAME:=supervisor
 PKG_HASH:=skip

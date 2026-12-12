@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tinyfecVPN
 PKG_VERSION:=20261202.0
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/wangyu-/tinyfecVPN.git
@@ -56,7 +56,7 @@ endef
 
 
 define Build/Compile
-	$(MAKE) -C $(PKG_BUILD_DIR) cc_cross="$(TARGET_CXX)" nolimit_cross="$(TARGET_CC)" tinyvpn_cross
+	$(MAKE) -C $(PKG_BUILD_DIR) cc_cross="$(TARGET_CXX)" nolimit_cross="$(TARGET_CC)" cross
 endef
 
 $(eval $(call BuildPackage,tinyfecvpn))
