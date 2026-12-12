@@ -654,7 +654,10 @@ jobs:
         sed -i 's/^\tnolimit_cross$/\tnolimit_cross="$(TARGET_CC)"/' tinyfecvpn/Makefile
         # tinyfecvpn: the Makefile has no define Build/Compile, so the default
         # build (upstream first target) produces nothing and install fails on
-        # the missing tinyvpn_cross binary; inject an explicit compile step
+        # the missing tinyvpn_cross binary; inject an explicit compile step.
+        # Upstream makefile has no "tinyvpn_cross" target: the goal is "cross"
+        # and its OUTPUT is tinyvpn_cross ("-o ${NAME}_cross"), which is what
+        # the install step installs.
         python3 - << 'PYEOF'
         import io
         p = 'tinyfecvpn/Makefile'
@@ -662,7 +665,7 @@ jobs:
         if 'define Build/Compile' not in s:
             blk = ('\ndefine Build/Compile\n'
                    '\t$(MAKE) -C $(PKG_BUILD_DIR) cc_cross="$(TARGET_CXX)" '
-                   'nolimit_cross="$(TARGET_CC)" tinyvpn_cross\n'
+                   'nolimit_cross="$(TARGET_CC)" cross\n'
                    'endef\n')
             marker = '$(eval $(call BuildPackage,tinyfecvpn))'
             s = s.replace(marker, blk + '\n' + marker)
@@ -676,11 +679,19 @@ jobs:
         # goal, and the build's "$(CC) -E" invocation then runs ccache alone
         # -> "ccache: invalid option -- 'E'". Quote it like cc_cross above.
         sed -i 's/CC=\$(TARGET_CC)/CC="$(TARGET_CC)"/' proot/Makefile
+        # proot: the Makefile never passes CROSS_COMPILE, so upstream
+        # GNUmakefile's STRIP/OBJCOPY/OBJDUMP degrade to host tools and
+        # host strip cannot parse the aarch64 loader.elf ("Unable to
+        # recognise the architecture"). Pass cross tools on the make
+        # command line (command-line vars override the makefile defaults;
+        # CROSS_COMPILE itself must NOT be set or pkg-config breaks).
+        sed -i 's/CC="$(TARGET_CC)"/CC="$(TARGET_CC)" STRIP="$(TARGET_CROSS)strip" OBJCOPY="$(TARGET_CROSS)objcopy" OBJDUMP="$(TARGET_CROSS)objdump"/' proot/Makefile
         # supervisor: 4.1.0 (2020) predates pyproject.toml; the legacy
         # setuptools backend cannot be imported in the isolated build env with
         # modern pip/setuptools ("Cannot import 'setuptools.build_meta'").
-        # 4.2.9 ships a pyproject.toml with explicit build-system requirements.
-        sed -i 's/^PKG_VERSION:=4\.1\.0/PKG_VERSION:=4.2.9/' supervisor/Makefile
+        # Latest PyPI release is 4.3.0 (2025-08-23, drops the setuptools
+        # runtime dep); NOTE 4.2.9 does not exist and 404s on PyPI.
+        sed -i 's/^PKG_VERSION:=4\.1\.0/PKG_VERSION:=4.3.0/' supervisor/Makefile
         # polipo: upstream project is dead, the jussieu.fr source URL serves
         # non-garbage but non-gzip bytes and PKG_HASH:=skip caches them forever;
         # drop the package entirely
