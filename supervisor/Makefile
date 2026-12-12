@@ -9,10 +9,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=supervisor
 PKG_VERSION:=4.3.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 PYPI_NAME:=supervisor
 PKG_HASH:=skip
+PKG_BUILD_DEPENDS:=python-setuptools/host
 
 PKG_MAINTAINER:=[CTCGFW]Project OpenWrt <contact@project-openwrt.eu.org>
 PKG_LICENSE:=MIT
