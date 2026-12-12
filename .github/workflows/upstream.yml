@@ -652,6 +652,35 @@ jobs:
         # tinyfecvpn: upstream dropped the value of nolimit_cross, leaving a
         # bare word that make treats as a goal ("No rule to make target")
         sed -i 's/^\tnolimit_cross$/\tnolimit_cross="$(TARGET_CC)"/' tinyfecvpn/Makefile
+        # tinyfecvpn: the Makefile has no define Build/Compile, so the default
+        # build (upstream first target) produces nothing and install fails on
+        # the missing tinyvpn_cross binary; inject an explicit compile step
+        python3 - << 'PYEOF'
+        import io
+        p = 'tinyfecvpn/Makefile'
+        s = io.open(p, encoding='utf-8', errors='replace').read()
+        if 'define Build/Compile' not in s:
+            blk = ('\ndefine Build/Compile\n'
+                   '\t$(MAKE) -C $(PKG_BUILD_DIR) cc_cross="$(TARGET_CXX)" '
+                   'nolimit_cross="$(TARGET_CC)" tinyvpn_cross\n'
+                   'endef\n')
+            marker = '$(eval $(call BuildPackage,tinyfecvpn))'
+            s = s.replace(marker, blk + '\n' + marker)
+            io.open(p, 'w', encoding='utf-8').write(s)
+            print('tinyfecvpn Build/Compile injected')
+        else:
+            print('tinyfecvpn Build/Compile already present')
+        PYEOF
+        # proot: CC=$(TARGET_CC) is unquoted; with ccache enabled TARGET_CC
+        # contains a space, so make sees CC=ccache and the gcc path as a stray
+        # goal, and the build's "$(CC) -E" invocation then runs ccache alone
+        # -> "ccache: invalid option -- 'E'". Quote it like cc_cross above.
+        sed -i 's/CC=\$(TARGET_CC)/CC="$(TARGET_CC)"/' proot/Makefile
+        # supervisor: 4.1.0 (2020) predates pyproject.toml; the legacy
+        # setuptools backend cannot be imported in the isolated build env with
+        # modern pip/setuptools ("Cannot import 'setuptools.build_meta'").
+        # 4.2.9 ships a pyproject.toml with explicit build-system requirements.
+        sed -i 's/^PKG_VERSION:=4\.1\.0/PKG_VERSION:=4.2.9/' supervisor/Makefile
         # polipo: upstream project is dead, the jussieu.fr source URL serves
         # non-garbage but non-gzip bytes and PKG_HASH:=skip caches them forever;
         # drop the package entirely
