@@ -692,6 +692,15 @@ jobs:
         # Latest PyPI release is 4.3.0 (2025-08-23, drops the setuptools
         # runtime dep); NOTE 4.2.9 does not exist and 404s on PyPI.
         sed -i 's/^PKG_VERSION:=4\.1\.0/PKG_VERSION:=4.3.0/' supervisor/Makefile
+        # supervisor (4.3.0) host wheel build: the SDK hostpkg ships
+        # build/pyproject_hooks/installer but NOT setuptools, so
+        # `python -m build --no-isolation` cannot import the legacy backend
+        # ("BackendUnavailable: Cannot import 'setuptools.build_meta'").
+        # Full builds only succeed because 74 official python packages pull
+        # python-setuptools/host into hostpkg; an incremental run alone does
+        # not. Declare the host dependency explicitly (same pattern as
+        # pillow/python-aio-mqtt-mod/python-babel and 70+ others).
+        sed -i '/^PKG_HASH:=skip/a PKG_BUILD_DEPENDS:=python-setuptools/host' supervisor/Makefile
         # polipo: upstream project is dead, the jussieu.fr source URL serves
         # non-garbage but non-gzip bytes and PKG_HASH:=skip caches them forever;
         # drop the package entirely
