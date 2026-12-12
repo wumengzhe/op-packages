@@ -701,6 +701,22 @@ jobs:
         # not. Declare the host dependency explicitly (same pattern as
         # pillow/python-aio-mqtt-mod/python-babel and 70+ others).
         sed -i '/^PKG_HASH:=skip/a PKG_BUILD_DEPENDS:=python-setuptools/host' supervisor/Makefile
+        # libmariadb (official feed): the auth_gssapi_client plugin subpackage
+        # installs ipkg-install/usr/lib/mariadb/plugin/auth_gssapi_client.so
+        # unconditionally, but mariadb connector cmake only builds the plugin
+        # when krb5 headers are found; krb5-libs does not resolve in this feed
+        # so the .so never exists and packaging fails
+        # ("install: cannot stat '...auth_gssapi_client.so'").
+        # Drop the plugin from MARIADB_CLIENT_PLUGINS: no subpackage, no
+        # CONFIG switch, cmake default skip of the missing plugin is harmless.
+        sed -i '/^\tauth_gssapi_client \\$/d' feeds/packages/libs/libmariadb/Makefile
+        # libvirt: storage_disk=enabled makes meson require libparted
+        # ("Dependency \"libparted\" not found", meson.build:1078 required:
+        # get_option('storage_disk')); parted/libparted does not resolve in
+        # this feed. The GParted disk storage backend is useless on a router
+        # anyway - disable it. storage_lvm/mpath/vstorage/fuse/augeas are
+        # runtime tools or auto-detected, they do not hard-fail meson.
+        sed -i 's/-Dstorage_disk=enabled/-Dstorage_disk=disabled/' libvirt/Makefile
         # polipo: upstream project is dead, the jussieu.fr source URL serves
         # non-garbage but non-gzip bytes and PKG_HASH:=skip caches them forever;
         # drop the package entirely
