@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tinyfecVPN
 PKG_VERSION:=20261202.0
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/wangyu-/tinyfecVPN.git
@@ -40,7 +40,7 @@ endef
 
 MAKE_FLAGS += \
 	cc_cross="$(TARGET_CXX)" \
-	nolimit_cross
+	nolimit_cross="$(TARGET_CC)"
 
 define Build/Configure
 	$(SED) 's,cross:git_version,cross:,g' $(PKG_BUILD_DIR)/makefile

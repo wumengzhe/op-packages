@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=upx-static
 PKG_VERSION:=3.96
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 ifeq ($(ARCH),x86_64)
 	PKG_ARCH:=amd64
@@ -34,6 +34,9 @@ ifeq ($(ARCH),powerpc64)
 	PKG_ARCH:=powerpc64le
 endif
 
+ifeq ($(ARCH),aarch64)
+PKG_ARCH:=arm64
+endif
 PKG_FILE:=upx-$(PKG_VERSION).tar.xz
 PKG_URL:=https://github.com/upx/upx/releases/download/v$(PKG_VERSION)/upx-$(PKG_VERSION)-$(PKG_ARCH)_linux.tar.xz
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
