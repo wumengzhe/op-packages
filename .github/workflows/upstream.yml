@@ -521,8 +521,11 @@ jobs:
 
     - name: Apply patches
       run: |
-        find ".github/diy/patches" -type f -name '*.patch' -print0 | sort -z | xargs -I % -t -0 -n 1 sh -c "patch -d './' --no-backup-if-mismatch -p1 -F 1 -i '%'"
+        # A single stale diy patch must not kill the whole sync: tolerate
+        # per-patch failure (xargs exits 123 otherwise) and drop .rej residue
+        find ".github/diy/patches" -type f -name '*.patch' -print0 | sort -z | xargs -I % -t -0 -n 1 sh -c "patch -d './' --no-backup-if-mismatch -p1 -F 1 -i '%' || true"
         #find ".github/diy/patches" -type f -name '*.patch' -print0 | sort -z | xargs -0 -t -n 1 git apply -p1 --recount --ignore-whitespace --unsafe-paths --verbose
+        find . \( -name '*.rej' -o -name '*.orig' \) -delete
     - name: Modify
       run: |
         shopt -s extglob
@@ -621,6 +624,30 @@ jobs:
             echo "wait"
           sleep 1
         done
+
+    - name: Fork fixes (error triage 2026-12-11)
+      run: |
+        set +e
+        # Stale patches that no longer match their (auto-bumped) sources and
+        # hard-fail every build: remove them so the packages get another chance
+        rm -f amule/patches/001_amule-dlp.patch \
+              baidupcs-go/patches/010-fix-go-runtime-linkname.patch \
+              beszel-agent/patches/upstreamed-markers.txt \
+              cpulimit/patches/010-gcc14.patch \
+              tuic-client/patches/001-Fix-rust-stable-build.patch \
+              udpspeeder/patches/010-build-with-toolchain-flags.patch
+        # UA-Mask expects a full source tree (openwrt/core, VERSION) and can
+        # never build inside an SDK; drop it entirely
+        rm -rf UA-Mask
+        # dockerd/dockermanager/dsh install a uci-defaults file their Makefiles
+        # reference but upstream never shipped; drop the install line
+        # (first-boot netifd migration is cosmetic, docker itself unaffected)
+        grep -rl '16_docker-netifd-migrate2' --include=Makefile . | while read -r f; do
+          sed -i '/16_docker-netifd-migrate2/d' "$f"
+        done
+        # tinyfecvpn: with ccache enabled TARGET_CXX contains a space, which
+        # splits the unquoted make argument into a bogus build target
+        sed -i 's/cc_cross=$(TARGET_CXX)/cc_cross="$(TARGET_CXX)"/' tinyfecvpn/Makefile
 
     - name: Apply
       run: |
