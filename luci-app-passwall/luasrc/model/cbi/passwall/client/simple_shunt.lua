@@ -80,11 +80,9 @@ function m.on_before_save(self)
 	if http.formvalue("pw_apply_simple_shunt") == "1" then
 		self:set("@global[0]", "node", current_node_id)
 		local stype = self:get(current_node_id, "type") or current_node.type or (has_singbox and "sing-box" or "Xray")
-		local dns_shunt = self:get("@global[0]", "dns_shunt")
-		local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
 		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-		if self:get("@global[0]", dns_key) ~= new_dns_mode then
-			self:set("@global[0]", dns_key, new_dns_mode)
+		if self:get("@global[0]", "dns_mode") ~= new_dns_mode then
+			self:set("@global[0]", "dns_mode", new_dns_mode)
 			local cur_dm = self:get("@global[0]", "v2ray_dns_mode")
 			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
 				self:set("@global[0]", "v2ray_dns_mode", "doh")
@@ -111,11 +109,14 @@ function m.on_after_save(self)
 	end
 end
 
-local s = m:section(NamedSection, current_node_id, "nodes", translate("Simple Shunt"))
+local s = m:section(NamedSection, current_node_id, "nodes")
 s.addremove = false
 s.dynamic = false
 
-local o_banner = s:option(DummyValue, "_simple_page_banner", "　")
+s:tab("rules", translate("Shunt Rules"))
+s:tab("params", translate("Shunt Parameters"))
+
+local o_banner = s:taboption("rules", DummyValue, "_simple_page_banner", "　")
 o_banner.rawhtml = true
 o_banner.write = function() end
 o_banner.remove = function() end
@@ -154,7 +155,7 @@ o_banner.cfgvalue = function()
 
 	if normal_count == 0 then
 		act_html = act_html .. string.format([[ <input class="btn cbi-button cbi-button-add" type="button" value="%s" onclick="location.href='%s'" />]],
-			translate("Subscribe / Import Nodes"), api.url("settings"))
+			translate("Subscribe / Import Nodes"), api.url("node_list") .. "?tab=subscribe")
 	end
 
 	local switcher_html = ""
@@ -198,8 +199,14 @@ o_banner.cfgvalue = function()
 	]], pill_bg, pill_fg, pill_txt, switcher_html, desc_txt, act_html)
 end
 
+local rules_tab_opts = {
+	default_node = true,
+	default_fallback_nodes = true,
+}
+
 local function add_option(class, option_name, option_title, option_desc)
-	local a = s:option(class, option_name, option_title)
+	local target_tab = rules_tab_opts[option_name] and "rules" or "params"
+	local a = s:taboption(target_tab, class, option_name, option_title)
 	if a then
 		if option_desc then
 			a.description = option_desc
@@ -220,12 +227,24 @@ local function add_option(class, option_name, option_title, option_desc)
 	return a
 end
 
-local simple_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/simple_shunt_options.lua")
-setfenv(simple_lua, getfenv(1))(m, s, {
-	node = current_node,
-	node_list = api.get_node_list(),
-	from = "simple_shunt",
-	show_core_type = (has_singbox and has_xray) and true or false,
-}, add_option)
+local simple_path = "/usr/lib/lua/luci/model/cbi/passwall/client/include/simple_shunt_options.lua"
+if not api.fs.access(simple_path) then
+	local info = debug and debug.getinfo and debug.getinfo(1, "S")
+	local src = info and info.source and info.source:match("^@(.+)/[^/]+$")
+	if src then
+		simple_path = src .. "/include/simple_shunt_options.lua"
+	end
+end
+
+local simple_lua = loadfile(simple_path)
+if simple_lua then
+	setfenv(simple_lua, getfenv(1))(m, s, {
+		node = current_node,
+		node_list = api.get_node_list(),
+		from = "simple_shunt",
+		tab = "rules",
+		show_core_type = (has_singbox and has_xray) and true or false,
+	}, add_option)
+end
 
 return api.return_map(m)

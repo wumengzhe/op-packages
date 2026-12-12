@@ -26,16 +26,45 @@ local ssub, slen, schar, sbyte, sformat, sgsub = string.sub, string.len, string.
 
 -- [[ 逻辑锁 Start ]] --
 if not arg[1] then os.exit(0) end
+local is_manual_session = (arg[1] == "start" and arg[3] == "manual")
+local SUB_LOG_FILE = api.CACHE_PATH .. "/sub_manual.log"
+local SUB_STATE_FILE = api.CACHE_PATH .. "/sub_manual.state"
+
+local function write_sub_state(st)
+	if not is_manual_session then return end
+	fs.mkdirr(api.CACHE_PATH)
+	fs.writefile(SUB_STATE_FILE, st .. "|" .. tostring(os.time()))
+end
+
+local function append_sub_log(msg)
+	if not is_manual_session then return end
+	local clean = tostring(msg or ""):gsub("%s+$", "")
+	if clean == "" then return end
+	fs.mkdirr(api.CACHE_PATH)
+	local f = io.open(SUB_LOG_FILE, "a")
+	if f then
+		f:write(os.date("%Y-%m-%d %H:%M:%S ") .. clean .. "\n")
+		f:close()
+	end
+end
+
 -- Both update scripts use the same lockf lock; the kernel releases it on exit.
 local update_lock = api.nixio.open(api.LOCK_PREFIX .. "_sub_rule.lock", api.nixio.open_flags("rdwr", "creat"))
 if not update_lock then
 	api.log("无法打开订阅/规则更新锁，退出。")
+	append_sub_log("无法打开订阅/规则更新锁，退出。")
+	write_sub_state("error")
 	os.exit(1)
 end
 -- Scheduled updates wait for the lock; manual requests may skip a busy lock.
 if not update_lock:lock("tlock") then
 	if arg[3] ~= "cron" then
+		local holder = update_lock:read(1) or ""
 		api.log("订阅或规则更新正在运行，本次请求跳过。")
+		if holder ~= "s" then
+			append_sub_log("规则更新正在后台运行，本次订阅请求跳过，请稍候再试。")
+			write_sub_state("error")
+		end
 		os.exit(0)
 	end
 	local running = ({s = "订阅", r = "规则更新"})[update_lock:read(1)] or "订阅/规则更新"
@@ -49,13 +78,18 @@ end
 -- Record the running task in the same file: s = subscription, r = rule update.
 update_lock:write("s")
 update_lock:seek(0)
+if is_manual_session then
+	fs.mkdirr(api.CACHE_PATH)
+	fs.writefile(SUB_LOG_FILE, "")
+	write_sub_state("running")
+end
 api.uci:revert(c_config)
 math.randomseed(os.time() + math.floor(os.clock() * 1000))
 local restart_required = false
 local quick_start = arg[4] == "quickstart"
+local sub_total_cnt, sub_ok_cnt, sub_fail_cnt = 0, 0, 0
 -- [[ 逻辑锁 End ]] --
 
-local has_ss_rust = api.is_finded("sslocal")
 local has_ssr = api.is_finded("ssr-local") and api.is_finded("ssr-redir")
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
@@ -76,13 +110,26 @@ local function split_filter_keywords(list)
 	return keywords
 end
 
+local function derive_keyword_mode(explicit_mode, d_list, k_list)
+	if explicit_mode == "0" or explicit_mode == "1" or explicit_mode == "2" or explicit_mode == "3" or explicit_mode == "4" then
+		return explicit_mode
+	end
+	if #d_list > 0 and #k_list > 0 then return "3"
+	elseif #d_list > 0 then return "1"
+	elseif #k_list > 0 then return "2"
+	end
+	return "0"
+end
+
+local _g_discard = split_filter_keywords(uci_get("@global_subscribe[0]", "filter_discard_list"))
+local _g_keep = split_filter_keywords(uci_get("@global_subscribe[0]", "filter_keep_list"))
 local DEFAULT_FILTER_KEYWORD = {
-	mode = uci_get("@global_subscribe[0]", "filter_keyword_mode") or "0",
-	discard_list = split_filter_keywords(uci_get("@global_subscribe[0]", "filter_discard_list")),
-	keep_list = split_filter_keywords(uci_get("@global_subscribe[0]", "filter_keep_list"))
+	mode = derive_keyword_mode(uci_get("@global_subscribe[0]", "filter_keyword_mode"), _g_discard, _g_keep),
+	discard_list = _g_discard,
+	keep_list = _g_keep
 }
 -- 取节点使用core类型（节点订阅页面未设置时，自动取默认）
-local DEFAULT_SS_TYPE = api.get_core("ss_type", {{has_ss_rust,"shadowsocks-rust"},{has_singbox,"sing-box"},{has_xray,"xray"}})
+local DEFAULT_SS_TYPE = api.get_core("ss_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
 local DEFAULT_TROJAN_TYPE =  api.get_core("trojan_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
 local DEFAULT_VMESS_TYPE = api.get_core("vmess_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
 local DEFAULT_VLESS_TYPE = api.get_core("vless_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
@@ -91,7 +138,6 @@ local DEFAULT_OTHER_TYPE = api.get_core("other_type", {{has_singbox,"sing-box"},
 local core_has = {
 	["xray"] = has_xray,
 	["sing-box"] = has_singbox,
-	["shadowsocks-rust"] = has_ss_rust,
 	["hysteria2"] = has_hysteria2
 }
 -- 每个订阅只准备一次过滤配置，5 / 未设置时继承全局。
@@ -143,6 +189,9 @@ local log = function(...)
 		print(result)
 	else
 		api.log(...)
+		if is_manual_session then
+			append_sub_log(table.concat({...}, " "))
+		end
 	end
 end
 
@@ -274,44 +323,6 @@ do
 					end
 				}
 			end
-		end)
-	end
-
-	if true then
-		local i = 0
-		local option = "lbss"
-		local usedNodes = {}
-		local function is_ip_port(str)
-			if type(str) ~= "string" then return false end
-			local ip, port = str:match("^([%d%.]+):(%d+)$")
-			return ip and datatypes.ipaddr(ip) and tonumber(port) and tonumber(port) <= 65535
-		end
-		uci_foreach("haproxy_config", function(t)
-			i = i + 1
-			local node_id = t[option]
-			-- 同一监听端口共用已选节点记录，避免多个后端替换成同一节点。
-			local port = t.haproxy_port or ""
-			usedNodes[port] = usedNodes[port] or {}
-			CONFIG[#CONFIG + 1] = {
-				log = true,
-				id = t[".name"],
-				usedNodes = usedNodes[port],
-				remarks = "HAProxy负载均衡节点列表[" .. i .. "]",
-				currentNode = node_id and uci_get(node_id) or nil,
-				set = function(o, server)
-					-- 如果当前 lbss 值不是 ip:port 格式，才进行修改
-					if not is_ip_port(t[option]) then
-						uci_set(t[".name"], option, server)
-						o.newNodeId = server
-					end
-				end,
-				delete = function(o)
-					-- 如果当前 lbss 值不是 ip:port 格式，才进行删除
-					if not is_ip_port(t[option]) then
-						uci_del(t[".name"])
-					end
-				end
-			}
 		end)
 	end
 
@@ -682,15 +693,20 @@ end
 
 -- 设置 ss 协议实现类型
 local function set_ss_implementation(ss_type, result)
-	if ss_type == "shadowsocks-rust" and has_ss_rust then
-		result.type = 'SS-Rust'
-	elseif ss_type == "xray" and has_xray then
+	if ss_type == "xray" and has_xray then
 		result.type = 'Xray'
 		result.protocol = 'shadowsocks'
 		result.transport = 'raw'
-	elseif ss_type == "sing-box" and has_singbox then
+	elseif (ss_type == "sing-box" or ss_type == "shadowsocks-rust") and has_singbox then
 		result.type = 'sing-box'
 		result.protocol = 'shadowsocks'
+	elseif has_singbox then
+		result.type = 'sing-box'
+		result.protocol = 'shadowsocks'
+	elseif has_xray then
+		result.type = 'Xray'
+		result.protocol = 'shadowsocks'
+		result.transport = 'raw'
 	else
 		log("跳过 SS 节点，因未适配到 SS 核心程序，或未正确设置节点使用类型。")
 		return nil
@@ -739,27 +755,28 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if sub_cfg.allowInsecure and sub_cfg.allowInsecure ~= "1" then
 			sub_allowinsecure = nil
 		end
-		local ss_type = sub_cfg.ss_type or "global"
+		local sub_def_core = (sub_cfg.default_core_type and sub_cfg.default_core_type ~= "global") and sub_cfg.default_core_type or nil
+		local ss_type = (sub_cfg.ss_type and sub_cfg.ss_type ~= "global") and sub_cfg.ss_type or (sub_def_core or "global")
 		if ss_type ~= "global" and core_has[ss_type] then
 			sub_ss_type = ss_type
 		end
-		local trojan_type = sub_cfg.trojan_type or "global"
+		local trojan_type = (sub_cfg.trojan_type and sub_cfg.trojan_type ~= "global") and sub_cfg.trojan_type or (sub_def_core or "global")
 		if trojan_type ~= "global" and core_has[trojan_type] then
 			sub_trojan_type = trojan_type
 		end
-		local vmess_type = sub_cfg.vmess_type or "global"
+		local vmess_type = (sub_cfg.vmess_type and sub_cfg.vmess_type ~= "global") and sub_cfg.vmess_type or (sub_def_core or "global")
 		if vmess_type ~= "global" and core_has[vmess_type] then
 			sub_vmess_type = vmess_type
 		end
-		local vless_type = sub_cfg.vless_type or "global"
+		local vless_type = (sub_cfg.vless_type and sub_cfg.vless_type ~= "global") and sub_cfg.vless_type or (sub_def_core or "global")
 		if vless_type ~= "global" and core_has[vless_type] then
 			sub_vless_type = vless_type
 		end
-		local hysteria2_type = sub_cfg.hysteria2_type or "global"
+		local hysteria2_type = (sub_cfg.hysteria2_type and sub_cfg.hysteria2_type ~= "global") and sub_cfg.hysteria2_type or (sub_def_core or "global")
 		if hysteria2_type ~= "global" and core_has[hysteria2_type] then
 			sub_hysteria2_type = hysteria2_type
 		end
-		local other_type = sub_cfg.other_type or "global"
+		local other_type = (sub_cfg.other_type and sub_cfg.other_type ~= "global") and sub_cfg.other_type or (sub_def_core or "global")
 		if other_type ~= "global" and core_has[other_type] then
 			sub_other_type = other_type
 		end
@@ -1044,22 +1061,19 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				(_method == "xchacha20-poly1305" and "xchacha20-ietf-poly1305") or _method
 
 			result.method = method
-			result.ss_method = method
 			result.password = password
 			result.uot = params.uot
 			result.tcp_fast_open = params.tfo
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
 
-			local need_upgrade = (result.type ~= "Xray" and result.type ~= "sing-box")
-				and (params.type and params.type ~= "tcp")
-				and (params.headerType and params.headerType ~= "none")
-			if has_xray and (need_upgrade or params.type == "xhttp") then
+			if has_xray and params.type == "xhttp" then
 				result.type = "Xray"
 				result.protocol = "shadowsocks"
-			elseif has_singbox and need_upgrade then
+			elseif has_singbox and result.type == "Xray" and (params["shadow-tls"] or (result.plugin and result.plugin ~= "obfs-local")) then
 				result.type = "sing-box"
 				result.protocol = "shadowsocks"
+				result.transport = nil
 			end
 
 			if result.plugin then
@@ -1122,7 +1136,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				else
 					result.transport = params.type
 				end
-				if result.type ~= "SS-Rust" then
+				if result.type == "sing-box" or result.type == "Xray" then
 					if params.type == 'ws' then
 						result.ws_host = params.host
 						result.ws_path = params.path
@@ -1210,32 +1224,19 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 
 			if params["shadow-tls"] then
-				if result.type ~= "sing-box" and result.type ~= "SS-Rust" then
-					result.error_msg =  sub_ss_type .. " 不支持 shadow-tls 插件。"
+				if result.type ~= "sing-box" then
+					result.error_msg = sub_ss_type .. " 不支持 shadow-tls 插件。"
 				else
 					-- 解析SS Shadow-TLS 专用参数
 					local function parseShadowTLSParams(b64str, out)
 						local ok, data = pcall(jsonParse, base64Decode(b64str))
-						if not ok or type(data) ~= "table" then return "" end
+						if not ok or type(data) ~= "table" then return end
 						if type(out) == "table" then
 							for k, v in pairs(data) do out[k] = v end
 						end
-						local t = {}
-						if data.version then t[#t+1] = "v" .. data.version .. "=1" end
-						if data.password then t[#t+1] = "passwd=" .. data.password end
-						for k, v in pairs(data) do
-							if k ~= "version" and k ~= "password" then
-								t[#t+1] = k .. "=" .. tostring(v)
-							end
-						end
-						return table.concat(t, ";")
 					end
 
-					if result.type == "SS-Rust" then
-						result.plugin_enabled = "1"
-						result.plugin = "shadow-tls"
-						result.plugin_opts = parseShadowTLSParams(params["shadow-tls"])
-					elseif result.type == "sing-box" then
+					if result.type == "sing-box" then
 						local shadowtlsOpt = {}
 						parseShadowTLSParams(params["shadow-tls"], shadowtlsOpt)
 						if next(shadowtlsOpt) then
@@ -1388,7 +1389,6 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.port = content.port
 		result.password = content.password
 		result.method = content.encryption
-		result.ss_method = content.encryption
 		result.plugin = content.plugin
 		result.plugin_opts = content.plugin_options
 		result.group = content.airport
@@ -2053,7 +2053,7 @@ local function curl(url, file, ua, mode)
 	}
 
 	ua = (ua and ua ~= "") and ua or "passwall"
-	ua = (ua == "passwall") and ("passwall/" .. api.get_version():match("^([^-]+)")) or ua
+	ua = (ua == "passwall") and ("passwall/" .. api.get_version():match("^([^-]+)") .. " v2rayN/9.99") or ua
 	curl_args[#curl_args + 1] = '--user-agent "' .. ua .. '"'
 
 	local cookie_file = "/tmp/cookie_" .. api.gen_random_char(5)
@@ -2265,7 +2265,7 @@ local function select_node(nodes, config, parentConfig)
 				config.set(config, server)
 			end
 		elseif usedNodes and config.delete then
-			-- HAProxy 没有剩余匹配节点时，删除失效引用。
+			-- 没有剩余匹配节点时，删除失效引用。
 			config.delete(config)
 		end
 	else
@@ -2419,41 +2419,6 @@ local function update_node(manual)
 		end
 	end
 
-	local cur_global_node = uci_get("@global[0]", "node")
-	if not quick_start and (not cur_global_node or cur_global_node == "") and #nodes_table > 0 then
-		local spl = uci_get("simpleshunt")
-		if spl and spl.protocol == "_shunt" and (has_singbox or has_xray) then
-			local spl_type = spl.type
-			if spl_type == "sing-box" and not has_singbox and has_xray then
-				spl_type = "Xray"
-				uci_set("simpleshunt", "type", "Xray")
-			elseif spl_type == "Xray" and not has_xray and has_singbox then
-				spl_type = "sing-box"
-				uci_set("simpleshunt", "type", "sing-box")
-			end
-			uci_set("@global[0]", "node", "simpleshunt")
-			local dns_shunt = uci_get("@global[0]", "dns_shunt")
-			local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
-			local new_dns_mode = (spl_type == "Xray") and "xray" or "sing-box"
-			if uci_get("@global[0]", dns_key) ~= new_dns_mode then
-				uci_set("@global[0]", dns_key, new_dns_mode)
-				local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
-				if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
-					uci_set("@global[0]", "v2ray_dns_mode", "doh")
-				elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
-					uci_set("@global[0]", "v2ray_dns_mode", "tcp")
-				end
-				if not uci_get("@global[0]", "remote_dns_doh") then
-					uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
-				end
-			end
-			log("全局节点未设置，已自动选定【简洁分流】。")
-		else
-			uci_set("@global[0]", "node", nodes_table[1][".name"])
-			log("全局节点未设置，已自动选定节点：" .. (nodes_table[1].remarks or nodes_table[1][".name"]))
-		end
-	end
-
 	return true
 end
 
@@ -2578,6 +2543,7 @@ local execute = function()
 		end
 
 		local manual_sub = arg[3] == "manual"
+		sub_total_cnt = #subscribe_list
 
 		for index, value in ipairs(subscribe_list) do
 			local cfgid = value[".name"]
@@ -2591,28 +2557,57 @@ local execute = function()
 				log('正在订阅:【' .. remark .. '】' .. url)
 				url_is_local = true
 				tmp_file = url
-			else
+			end
+			local is_auto_ua = (not value.user_agent or value.user_agent == "" or value.user_agent == "passwall")
+			local access_mode = value.access_mode
+			if not url_is_local then
 				ua = value.user_agent
-				local access_mode = value.access_mode
 				local result = (not access_mode) and "自动" or (access_mode == "direct" and "直连" or (access_mode == "proxy" and "代理" or "自动"))
 				log('正在订阅:【' .. remark .. '】' .. url .. ' [' .. result .. ']')
 				tmp_file = "/tmp/" .. cfgid
 				local return_code
 				return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode)
+				if (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400) and is_auto_ua then
+					api.remove(tmp_file)
+					return_code, value.http_code, headers = curl(url, tmp_file, "clash.meta/v1.19.0", access_mode)
+					is_auto_ua = false
+				end
 				if return_code ~= 0 then
 					fail_list[#fail_list + 1] = value
 					api.remove(tmp_file)
 				end
 			end
 			if fs.access(tmp_file) then
-				if luci.sys.call("[ -f " .. tmp_file .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. tmp_file) == 0 then
+				local function read_and_parse_sub_file()
+					if luci.sys.call("[ -f " .. tmp_file .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. tmp_file) ~= 0 then
+						return nil, nil, nil
+					end
 					local f = io.open(tmp_file, "r")
+					if not f then return nil, nil, nil end
 					local stdout = f:read("*all")
 					f:close()
-					local raw_data = api.trim(stdout)
-					local auto_dns = value.domain_resolver == nil or value.domain_resolver == ""
-					local resolver
-					raw_data, resolver = parseClashNode(raw_data, remark, auto_dns)
+					local rdata = api.trim(stdout)
+					local adns = value.domain_resolver == nil or value.domain_resolver == ""
+					local resv
+					rdata, resv = parseClashNode(rdata, remark, adns)
+					log_buffer = {}
+					local pnodes = parse_link(rdata, "2", remark, value)
+					return pnodes, adns, resv
+				end
+
+				local orig_dr, orig_dr_dns, orig_dr_https = value.domain_resolver, value.domain_resolver_dns, value.domain_resolver_dns_https
+				local parsed_nodes, auto_dns, resolver = read_and_parse_sub_file()
+				if (not parsed_nodes or #parsed_nodes == 0) and not url_is_local and is_auto_ua then
+					api.remove(tmp_file)
+					subscribe_info[cfgid] = nil
+					value.domain_resolver, value.domain_resolver_dns, value.domain_resolver_dns_https = orig_dr, orig_dr_dns, orig_dr_https
+					local rc2, hc2, hd2 = curl(url, tmp_file, "clash.meta/v1.19.0", access_mode)
+					if rc2 == 0 and fs.access(tmp_file) then
+						value.http_code, headers = hc2, hd2
+						parsed_nodes, auto_dns, resolver = read_and_parse_sub_file()
+					end
+				end
+				if parsed_nodes then
 					if auto_dns and resolver then
 						-- Only enrich this run's sub_cfg; keep the subscription's Auto setting.
 						value.domain_resolver = resolver.domain_resolver
@@ -2621,11 +2616,8 @@ local execute = function()
 					end
 					-- 优先提取标准 Clash 订阅响应头中的账户用量与到期时间（不受节点变化与否影响）
 					if headers and headers ~= "" then
-						subscribe_info[cfgid] = parse_clash_sub_info(headers)
+						subscribe_info[cfgid] = parse_clash_sub_info(headers) or subscribe_info[cfgid]
 					end
-					-- 开启日志事务缓冲：前置解析期间日志暂存，未变更时静默丢弃，避免定时任务刷屏
-					log_buffer = {}
-					local parsed_nodes = parse_link(raw_data, "2", remark, value)
 					if auto_dns and resolver and resolver.nodes then
 						for _, node in ipairs(parsed_nodes) do
 							local dns = resolver.nodes[node.address:lower():gsub("%.$", "")]
@@ -2647,6 +2639,7 @@ local execute = function()
 					local new_md5 = #parsed_nodes > 0 and api.md5_string(md5_content) or ""
 					-- 节点集合和最终生效的 DNS 都未变化时，跳过节点重写与服务重启。
 					if not manual_sub and new_md5 ~= "" and old_md5 == new_md5 then
+						sub_ok_cnt = sub_ok_cnt + 1
 						log_buffer = nil -- 无物理变动，直接丢弃暂存的丢弃与计数明细
 						log('订阅:【' .. remark .. '】没有变化，无需更新。')
 					else
@@ -2654,12 +2647,15 @@ local execute = function()
 						flush_log_buffer()
 						-- 暂存有效节点及其 MD5，完成节点更新后再一起写入配置。
 						if #parsed_nodes > 0 then
+							sub_ok_cnt = sub_ok_cnt + 1
 							nodeResult[#nodeResult + 1] = {
 								remark = remark,
 								list = parsed_nodes,
 								sub_cfg = value,
 								md5 = new_md5
 							}
+						else
+							sub_fail_cnt = sub_fail_cnt + 1
 						end
 					end
 				else
@@ -2671,6 +2667,7 @@ local execute = function()
 			end
 		end
 		if #fail_list > 0 then
+			sub_fail_cnt = sub_fail_cnt + #fail_list
 			for index, value in ipairs(fail_list) do
 				log(string.format('【%s】订阅失败，可能是订阅地址无效，或是网络问题，请诊断！[%s]', (value.remark or ""), tostring(value.http_code or 0)))
 			end
@@ -2690,21 +2687,11 @@ local execute = function()
 					uci_set("@global[0]", "node", first_node[".name"])
 					uci_set("@global[0]", "flush_set", "1")
 				end
-				local dns_shunt = uci_get("@global[0]", "dns_shunt")
-				if dns_shunt == "smartdns" then
-					local cur_mode = uci_get("@global[0]", "smartdns_dns_mode")
-					if cur_mode == "sing-box" and not has_singbox then
-						uci_set("@global[0]", "smartdns_dns_mode", has_xray and "xray" or "socks")
-					elseif cur_mode == "xray" and not has_xray then
-						uci_set("@global[0]", "smartdns_dns_mode", has_singbox and "sing-box" or "socks")
-					end
-				else
-					local cur_mode = uci_get("@global[0]", "dns_mode")
-					if cur_mode == "sing-box" and not has_singbox then
-						uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
-					elseif cur_mode == "xray" and not has_xray then
-						uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
-					end
+				local cur_mode = uci_get("@global[0]", "dns_mode")
+				if cur_mode == "sing-box" and not has_singbox then
+					uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
+				elseif cur_mode == "xray" and not has_xray then
+					uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
 				end
 				log("一键导入：已自动开启主开关，代理节点已选中：" .. (first_node.remarks or first_node[".name"]))
 				quick_start_ready = true
@@ -2725,8 +2712,10 @@ local execute = function()
 end
 
 if arg[1] == "start" then
+	local sub_had_exception = false
 	log('开始订阅...')
 	xpcall(execute, function(e)
+		sub_had_exception = true
 		flush_log_buffer()
 		log(e)
 		if type(debug) == "table" and type(debug.traceback) == "function" then
@@ -2735,6 +2724,15 @@ if arg[1] == "start" then
 		log('订阅发生错误。')
 	end)
 	log('订阅完毕...\n')
+	if is_manual_session then
+		if sub_had_exception or (sub_ok_cnt == 0 and (sub_fail_cnt > 0 or sub_total_cnt == 0)) then
+			write_sub_state("error")
+		elseif sub_fail_cnt > 0 then
+			write_sub_state("warn")
+		else
+			write_sub_state("ok")
+		end
+	end
 elseif arg[1] == "add" then
 	local f = assert(io.open("/tmp/links.conf", 'r'))
 	local raw = f:read('*all')

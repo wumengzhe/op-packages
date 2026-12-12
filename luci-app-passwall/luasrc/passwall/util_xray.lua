@@ -1052,6 +1052,8 @@ function gen_config(var)
 	local use_proxy_list = var["use_proxy_list"]
 	local use_gfw_list = var["use_gfw_list"]
 	local chn_list = var["chn_list"]
+	local tcp_proxy_drop_ports = var["tcp_proxy_drop_ports"]
+	local udp_proxy_drop_ports = var["udp_proxy_drop_ports"]
 	local run_in_global = var["run_in_global"]
 	NO_RUN = var["no_run"]
 
@@ -1070,42 +1072,42 @@ function gen_config(var)
 
 	if xray_settings.fragment == "1" then
 		local lengths, delays = {}, {}
-		api.trim(xray_settings.fragment_lengths):gsub("[^,]+", function(w)
+		api.trim(xray_settings.fragment_lengths or ""):gsub("[^,]+", function(w)
 			w = w:gsub("%s+", "")
 			if w ~= "" then lengths[#lengths+1] = w end
 		end)
-		api.trim(xray_settings.fragment_delays):gsub("[^,]+", function(w)
+		api.trim(xray_settings.fragment_delays or ""):gsub("[^,]+", function(w)
 			w = w:gsub("%s+", "")
 			if w ~= "" then delays[#delays+1] = w end
 		end)
 		fragment_table = {
 			type = "fragment",
 			settings = {
-				packets = xray_settings.fragment_packets or "tlshello",
+				packets = (xray_settings.fragment_packets and xray_settings.fragment_packets ~= "") and xray_settings.fragment_packets or "tlshello",
 				lengths = #lengths > 0 and lengths or {"3-5","6-8","10-20"},
 				delays = #delays > 0 and delays or {"10-20"},
-				maxSplit = xray_settings.fragment_maxSplit or "3-6"
+				maxSplit = (xray_settings.fragment_maxSplit and xray_settings.fragment_maxSplit ~= "") and xray_settings.fragment_maxSplit or "3-6"
 			}
 		}
 	end
 
 	if xray_settings.noise == "1" then
-		local noises = {}
-		api.uci_foreach_c("xray_noise_packets", function(n)
-			if n.enabled == "1" then
-				local noise = {
-					rand = (n.type == "rand" and n.packet) and (n.packet:find("-", 1, true) and n.packet or tonumber(n.packet)) or nil,
-					type = (n.type ~= "rand") and n.type or nil,
-					packet = (n.type ~= "rand") and n.packet or nil,
-					delay = n.delay and (n.delay:find("-", 1, true) and n.delay or tonumber(n.delay)) or nil
-				}
-				table.insert(noises, noise)
-			end
-		end)
-		noise_table = #noises > 0 and {
+		local pkt = api.trim(xray_settings.noise_packet or "")
+		if pkt == "" then pkt = "10-30" end
+		local dly = api.trim(xray_settings.noise_delay or "")
+		if dly == "" then dly = "10-20" end
+		noise_table = {
 			type = "noise",
-			settings = { reset = 0, noise = noises }
-		} or nil
+			settings = {
+				reset = 0,
+				noise = {
+					{
+						rand = pkt:find("-", 1, true) and pkt or (tonumber(pkt) or "10-30"),
+						delay = dly:find("-", 1, true) and dly or (tonumber(dly) or "10-20")
+					}
+				}
+			}
+		}
 	end
 
 	if node_id then
@@ -1296,15 +1298,15 @@ function gen_config(var)
 					end
 				end
 			end
+			local max_rtt_sec = math.max(1, tonumber(_node.maxRTT) or 3)
 			if _node.balancingStrategy == "leastLoad" then
 				strategy = {
 					type = _node.balancingStrategy,
 					settings = {
-						expected = _node.expected and tonumber(_node.expected) and tonumber(_node.expected) or 2,
-						maxRTT = "1s",
+						expected = math.max(2, tonumber(_node.expected) or 2),
+						maxRTT = max_rtt_sec .. "s",
 						tolerance = (function(t)
-							t = tonumber(t) or 0
-							if t < 1 then return nil end
+							t = math.max(1, tonumber(t) or 10)
 							if t > 100 then t = 100 end
 							return t / 100
 						end)(_node.tolerance)
@@ -1333,7 +1335,7 @@ function gen_config(var)
 							destination = _node.useCustomProbeUrl and _node.probeUrl or nil,
 							interval = t,
 							sampling = 3,
-							timeout = "5s"
+							timeout = math.max(5, max_rtt_sec + 2) .. "s"
 						}
 					}
 				else
@@ -1521,6 +1523,9 @@ function gen_config(var)
 				gen_outbound_get_tag = gen_outbound_get_tag,
 				gen_loopback = gen_loopback,
 				xray_settings = xray_settings,
+				redir_port = redir_port,
+				tcp_proxy_drop_ports = tcp_proxy_drop_ports,
+				udp_proxy_drop_ports = udp_proxy_drop_ports,
 				no_run = NO_RUN,
 				run_in_global = run_in_global,
 			})
@@ -1634,25 +1639,9 @@ function gen_config(var)
 				local domain_list = read_proxy_list("/etc/passwall/rules/proxy_host")
 				local ip_list = read_proxy_list("/etc/passwall/rules/proxy_ip")
 
-				local bin = api.finded_com("geoview")
-				if bin then
-					local geo_file = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):match("^(.*)/") .. "/geosite.dat"
-					local gfw_rule
-					if sys.call('"' .. bin .. '" -type geosite -input "' .. geo_file .. '" 2>/dev/null | grep -q "^GFW$"') == 0 then
-						gfw_rule = "geosite:gfw"
-					elseif api.compare_versions(api.get_app_version("geoview"), ">=", "0.2.8") then
-						local output = api.CACHE_PATH .. "/geodata/gfwlist.dat"
-						if not fs.access(output) then
-							fs.mkdirr(api.CACHE_PATH .. "/geodata")
-							local cmd = string.format("%s -type geosite -action convert -input /usr/share/passwall/rules/gfwlist -list '*' -output %s -format geosite",
-								api.util.shellquote(bin), api.util.shellquote(output))
-							if api.exec_call(cmd) ~= 0 then fs.unlink(output) end
-						end
-						gfw_rule = fs.access(output) and "ext:gfwlist.dat:all" or nil
-					end
-					if gfw_rule then
-						domain_list = (domain_list == "") and gfw_rule or domain_list .. "\n" .. gfw_rule
-					end
+				local geo_file = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "") .. "/geosite.dat"
+				if (fs.stat(geo_file, "size") or 0) > 0 then
+					domain_list = (domain_list == "") and "geosite:gfw" or (domain_list .. "\ngeosite:gfw")
 				end
 
 				if domain_list ~= "" or ip_list ~= "" then
@@ -1701,7 +1690,8 @@ function gen_config(var)
 					if e.source then
 						source = {}
 						local had_mac = false
-						string.gsub(e.source, '[^' .. " " .. ']+', function(w)
+						local raw_source = type(e.source) == "table" and table.concat(e.source, " ") or tostring(e.source)
+						string.gsub(raw_source, '[^' .. " " .. ']+', function(w)
 							w = api.trim(w)
 							if w == "" then return end
 							if api.datatypes.macaddr(w) then
@@ -1731,7 +1721,7 @@ function gen_config(var)
 							w = api.trim(w)
 							if w == "" or w:find("#") == 1 then return end
 							if w:find("rule-set:", 1, true) == 1 or w:find("rs:") == 1 then return end
-							if w:find("ext:", 1, true) == 1 and not (e[".name"] == "GFW_Mode_List" and w == "ext:gfwlist.dat:all") then return end
+							if w:find("ext:", 1, true) == 1 then return end
 							table.insert(domains, w)
 							table.insert(domain_table.domain, w)
 						end)
@@ -2414,15 +2404,35 @@ function gen_proto_config(var)
 	local local_http_port = var["local_http_port"]
 	local local_http_username = var["local_http_username"]
 	local local_http_password = var["local_http_password"]
+	local local_redir_port = var["local_redir_port"]
+	local tcp_proxy_way = var["tcp_proxy_way"] or "redirect"
 	local server_proto = var["server_proto"]
 	local server_address = var["server_address"]
 	local server_port = var["server_port"]
 	local server_username = var["server_username"]
 	local server_password = var["server_password"]
+	local log_file = var["log_file"]
 
 	local inbounds = {}
 	local outbounds = {}
 	local routing = nil
+
+	if local_redir_port then
+		table.insert(inbounds, {
+			tag = "tcp_redir",
+			port = tonumber(local_redir_port),
+			protocol = "tunnel",
+			settings = { allowedNetwork = "tcp", followRedirect = true },
+			streamSettings = { sockopt = { tproxy = (tcp_proxy_way == "tproxy") and "tproxy" or "redirect" } },
+		})
+		table.insert(inbounds, {
+			tag = "udp_redir",
+			port = tonumber(local_redir_port),
+			protocol = "tunnel",
+			settings = { allowedNetwork = "udp", followRedirect = true },
+			streamSettings = { sockopt = { tproxy = "tproxy" } },
+		})
+	end
 
 	if local_socks_address and local_socks_port then
 		local inbound = {
@@ -2466,12 +2476,14 @@ function gen_proto_config(var)
 		table.insert(inbounds, inbound)
 	end
 
-	if server_proto ~= "nil" and server_address ~= "nil" and server_port ~= "nil" then
+	if server_proto and server_proto ~= "nil" and server_address and server_address ~= "nil" and server_port and server_port ~= "nil" then
 		local outbound = {
+			tag = "out",
 			protocol = server_proto,
 			streamSettings = {
 				method = "raw",
-				security = "none"
+				security = "none",
+				sockopt = { mark = 255 }
 			},
 			settings = {
 				address = server_address,
@@ -2480,7 +2492,7 @@ function gen_proto_config(var)
 				pass = (server_username and server_password and server_username ~= "" and server_password ~= "") and server_password or nil
 			}
 		}
-		if outbound then table.insert(outbounds, outbound) end
+		table.insert(outbounds, outbound)
 	end
 
 	-- 额外传出连接
@@ -2491,13 +2503,15 @@ function gen_proto_config(var)
 			finalRules = {{ action = "allow" }}
 		},
 		streamSettings = {
-			sockopt = {mark = 255}
+			sockopt = { mark = 255 }
 		}
 	})
 
+	local has_log = (log_file and log_file ~= "" and log_file ~= "/dev/null")
 	local config = {
 		log = {
-			loglevel = "warning"
+			loglevel = has_log and "warning" or "none",
+			error = has_log and log_file or nil,
 		},
 		-- 传入连接
 		inbounds = inbounds,

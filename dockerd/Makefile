@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=dockerd
 PKG_VERSION:=29.6.1
-PKG_RELEASE:=13
+PKG_RELEASE:=14
 PKG_LICENSE:=Apache-2.0
 PKG_LICENSE_FILES:=LICENSE
 PKG_CPE_ID:=cpe:/a:mobyproject:moby
@@ -143,8 +143,6 @@ define Package/dockerd/install
 		$(1)/etc/hotplug.d/net/10-docker-br-netfilter
 
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
-	$(INSTALL_DATA) ./files/etc/uci-defaults/16_docker-netifd-migrate2 \
-		$(1)/etc/uci-defaults/16_docker-netifd-migrate2
 	$(INSTALL_DATA) ./files/etc/uci-defaults/17_docker-fw4 \
 		$(1)/etc/uci-defaults/17_docker-fw4
 
