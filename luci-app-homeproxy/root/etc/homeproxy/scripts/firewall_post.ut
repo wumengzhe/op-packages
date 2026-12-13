@@ -57,25 +57,15 @@ const uci = cursor();
 uci.load(cfgname);
 
 const routing_mode = uci.get(cfgname, 'config', 'routing_mode') || 'bypass_mainland_china';
-/* Classic main-node modes use nft based geo/global-proxy shortcuts. Custom
- * can opt into the mainland China shortcut; simple always leaves every
- * routing decision to sing-box. */
-const legacy_mode = !!match(routing_mode, /^(gfwlist|bypass_mainland_china|proxy_mainland_china|global)$/);
-let outbound_node, outbound_udp_node, default_outbound, china_dns_server, bypass_cn_traffic;
+let outbound_node, outbound_udp_node, china_dns_server, bypass_cn_traffic;
 
-default_outbound = uci.get(cfgname, 'routing', 'default_outbound') || 'nil';
-bypass_cn_traffic = '0';
-
-if (legacy_mode) {
+if (routing_mode !== 'custom') {
 	outbound_node = uci.get(cfgname, 'config', 'main_node') || 'nil';
 	outbound_udp_node = uci.get(cfgname, 'config', 'main_udp_node') || 'nil';
 	china_dns_server = uci.get(cfgname, 'config', 'china_dns_server');
-} else if (routing_mode === 'custom') {
-	outbound_node = default_outbound;
-	bypass_cn_traffic = uci.get(cfgname, 'routing', 'bypass_cn_traffic') || '0';
 } else {
-	outbound_node = uci.get(cfgname, 'simple', 'default_outbound') || 'nil';
-	china_dns_server = uci.get(cfgname, 'simple', 'china_dns_server');
+	outbound_node = uci.get(cfgname, 'routing', 'default_outbound') || 'nil';
+	bypass_cn_traffic = uci.get(cfgname, 'routing', 'bypass_cn_traffic') || '0';
 }
 
 let routing_port = uci.get(cfgname, 'config', 'routing_port');
@@ -85,15 +75,16 @@ if (routing_port === 'common')
 const proxy_mode = uci.get(cfgname, 'config', 'proxy_mode') || 'redirect_tproxy',
       ipv6_support = uci.get(cfgname, 'config', 'ipv6_support') || '0';
 
-const self_mark = uci.get(cfgname, 'infra', 'self_mark') || '100';
-let redirect_port,
+let self_mark, redirect_port,
     tproxy_port, tproxy_mark,
     tun_name, tun_mark;
 
-if (match(proxy_mode, /redirect/))
+if (match(proxy_mode, /redirect/)) {
+	self_mark = uci.get(cfgname, 'infra', 'self_mark') || '100';
 	redirect_port = uci.get(cfgname, 'infra', 'redirect_port') || '5331';
+}
 if (match(proxy_mode, /tproxy/))
-	if (outbound_udp_node !== 'nil' || routing_mode === 'custom' || routing_mode === 'simple') {
+	if (outbound_udp_node !== 'nil' || routing_mode === 'custom') {
 		tproxy_port = uci.get(cfgname, 'infra', 'tproxy_port') || '5332';
 		tproxy_mark = resolve_mark(uci.get(cfgname, 'infra', 'tproxy_mark') || '101');
 	}
@@ -331,7 +322,7 @@ chain homeproxy_redirect {
 	ip6 daddr @homeproxy_local_addr_v6 counter return
 	{% endif %}
 
-	{% if (legacy_mode): %}
+	{% if (routing_mode !== 'custom'): %}
 	{% if (!isEmpty(control_info.lan_global_proxy_ipv4_ips)): %}
 	ip saddr {{ array_to_nftarr(control_info.lan_global_proxy_ipv4_ips) }} counter goto homeproxy_redirect_proxy_port
 	{% endif /* lan_global_proxy_ipv4_ips */ %}
@@ -385,7 +376,7 @@ chain homeproxy_output_redir {
 {% endif %}
 
 {# UDP tproxy #}
-{% if (match(proxy_mode, /tproxy/) && (outbound_udp_node !== 'nil' || routing_mode === 'custom' || routing_mode === 'simple')): %}
+{% if (match(proxy_mode, /tproxy/) && (outbound_udp_node !== 'nil' || routing_mode === 'custom')): %}
 chain homeproxy_mangle_tproxy {
 	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_port }} counter accept
 	{% if (ipv6_support === '1'): %}
@@ -413,7 +404,6 @@ chain homeproxy_mangle_lanac {
 	{% endif %}
 	meta iifname != lo udp dport 53 counter return
 	meta mark {{ self_mark }} counter return
-	ct status dnat counter return
 
 	{% if (control_info.lan_proxy_mode === 'listed_only'): %}
 	{% if (!isEmpty(control_info.lan_proxy_ipv4_ips)): %}
@@ -453,7 +443,7 @@ chain homeproxy_mangle_prerouting {
 	ip6 daddr @homeproxy_local_addr_v6 counter return
 	{% endif %}
 
-	{% if (legacy_mode): %}
+	{% if (routing_mode !== 'custom'): %}
 	{% if (!isEmpty(control_info.lan_global_proxy_ipv4_ips)): %}
 	ip saddr {{ array_to_nftarr(control_info.lan_global_proxy_ipv4_ips) }} counter goto homeproxy_mangle_tproxy_port
 	{% endif /* lan_global_proxy_ipv4_ips */ %}
@@ -481,7 +471,7 @@ chain homeproxy_mangle_prerouting {
 	{% if (ipv6_support === '1'): %}
 	ip6 daddr @homeproxy_mainland_addr_v6 counter return
 	{% endif /* ipv6_support */ %}
-	{% if (legacy_mode): %}
+	{% if (routing_mode !== 'custom'): %}
 	udp dport { 80, 443 } counter reject comment "!{{ cfgname }}: Fuck you QUIC"
 	{% endif /* routing_mode */ %}
 	{% elif (routing_mode === 'proxy_mainland_china'): %}
@@ -555,8 +545,6 @@ chain mangle_output {
 {% if (match(proxy_mode, /tun/)): %}
 chain homeproxy_mangle_lanac {
 	iifname {{ tun_name }} counter return
-	meta mark {{ self_mark }} counter return
-	ct status dnat counter return
 	udp dport 53 counter return
 
 	{% if (control_info.listen_interfaces): %}
@@ -603,7 +591,6 @@ chain homeproxy_mangle_tun_mark {
 
 chain homeproxy_mangle_tun {
 	iifname {{ tun_name }} counter return
-	meta mark {{ self_mark }} counter return
 
 	ip daddr @homeproxy_wan_proxy_addr_v4 counter goto homeproxy_mangle_tun_mark
 	{% if (ipv6_support === '1'): %}
@@ -615,7 +602,7 @@ chain homeproxy_mangle_tun {
 	ip6 daddr @homeproxy_local_addr_v6 counter return
 	{% endif %}
 
-	{% if (legacy_mode): %}
+	{% if (routing_mode !== 'custom'): %}
 	{% if (!isEmpty(control_info.lan_global_proxy_ipv4_ips)): %}
 	ip saddr {{ array_to_nftarr(control_info.lan_global_proxy_ipv4_ips) }} counter goto homeproxy_mangle_tun_mark
 	{% endif /* lan_global_proxy_ipv4_ips */ %}
@@ -627,10 +614,12 @@ chain homeproxy_mangle_tun {
 	{% endif /* lan_global_proxy_mac_addrs */ %}
 	{% endif /* routing_mode */ %}
 
-	ip daddr @homeproxy_wan_direct_addr_v4 counter return
-	{% if (ipv6_support === '1'): %}
-	ip6 daddr @homeproxy_wan_direct_addr_v6 counter return
-	{% endif /* ipv6_support */ %}
+	{% if (control_info.wan_direct_ipv4_ips): %}
+	ip daddr {{ array_to_nftarr(control_info.wan_direct_ipv4_ips) }} counter return
+	{% endif /* wan_direct_ipv4_ips */ %}
+	{% if (control_info.wan_direct_ipv6_ips): %}
+	ip6 daddr {{ array_to_nftarr(control_info.wan_direct_ipv6_ips) }} counter return
+	{% endif /* wan_direct_ipv6_ips */ %}
 
 	{% if (routing_mode === 'gfwlist'): %}
 	ip daddr != @homeproxy_gfw_list_v4 counter return
@@ -643,7 +632,7 @@ chain homeproxy_mangle_tun {
 	{% if (ipv6_support === '1'): %}
 	ip6 daddr @homeproxy_mainland_addr_v6 counter return
 	{% endif /* ipv6_support */ %}
-	{% if (legacy_mode): %}
+	{% if (routing_mode !== 'custom'): %}
 	udp dport { 80, 443 } counter reject comment "!{{ cfgname }}: Fuck you QUIC"
 	{% endif /* routing_mode */ %}
 	{% elif (routing_mode === 'proxy_mainland_china'): %}
