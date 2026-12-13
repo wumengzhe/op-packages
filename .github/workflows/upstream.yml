@@ -701,6 +701,11 @@ jobs:
         # not. Declare the host dependency explicitly (same pattern as
         # pillow/python-aio-mqtt-mod/python-babel and 70+ others).
         sed -i '/^PKG_HASH:=skip/a PKG_BUILD_DEPENDS:=python-setuptools/host' supervisor/Makefile
+        # libvirt-python: same host-wheel issue as supervisor - it declares
+        # PKG_BUILD_DEPENDS:=libvirt python-setuptools but without /host the
+        # hostpkg setuptools is never installed ("pyproject_hooks._impl.
+        # BackendUnavailable: Cannot import 'setuptools.build_meta'").
+        sed -i 's/^PKG_BUILD_DEPENDS:=libvirt python-setuptools$/PKG_BUILD_DEPENDS:=libvirt python-setuptools\/host/' libvirt-python/Makefile
         # libmariadb: this fork now carries a flat libmariadb/ copy of the
         # official openwrt-25.12 package with both client plugins disabled
         # (auth_gssapi_client needs krb5-libs, remote_io needs libcurl; the
