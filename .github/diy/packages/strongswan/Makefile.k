@@ -11,8 +11,8 @@ PKG_NAME:=strongswan
 PKG_VERSION:=6.0.7
 # ddimension: upstream's PKG_RELEASE + 100, so apk prefers this build over
 # the one of the packages feed when both are configured (same version)
-PKG_RELEASE:=25
-# r25: force source-hash change so strongswan fully rebuilds and Build/InstallDev runs (config.h -> staging, needed by wwand-ims)
+PKG_RELEASE:=26
+# r26: drop wolfssl plugin - tree wolfssl lacks wolfcrypt/mlkem.h (wolfssl_kem.c fatal), not needed by wwand-ims
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.bz2
 PKG_SOURCE_URL:=https://download.strongswan.org/ https://download2.strongswan.org/
@@ -103,7 +103,6 @@ PKG_MOD_AVAILABLE:= \
 	updown \
 	vici \
 	whitelist \
-	wolfssl \
 	x509 \
 	xauth-eap \
 	xauth-generic \
@@ -235,7 +234,6 @@ $(call Package/strongswan/Default)
 	+strongswan-mod-updown \
 	+strongswan-mod-vici \
 	+strongswan-mod-whitelist \
-	+strongswan-mod-wolfssl \
 	+strongswan-mod-x509 \
 	+strongswan-mod-xauth-eap \
 	+strongswan-mod-xauth-generic \
@@ -268,7 +266,7 @@ $(call Package/strongswan/Default)
 	+strongswan-mod-fips-prf \
 	+strongswan-mod-gmp \
 	+strongswan-mod-hmac \
-	@(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl||PACKAGE_strongswan-mod-wolfssl) \
+	@(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl) \
 	+strongswan-mod-kernel-netlink \
 	+strongswan-mod-md5 \
 	+strongswan-mod-mgf1 \
@@ -307,7 +305,7 @@ $(call Package/strongswan/Default)
 	+strongswan-mod-des \
 	+strongswan-mod-gmpdh \
 	+strongswan-mod-hmac \
-	@(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl||PACKAGE_strongswan-mod-wolfssl) \
+	@(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl) \
 	+strongswan-mod-kernel-netlink \
 	+strongswan-mod-md5 \
 	+strongswan-mod-mgf1 \
@@ -335,7 +333,7 @@ $(call Package/strongswan/Default)
 	+strongswan-mod-aes \
 	+strongswan-mod-gmp \
 	+strongswan-mod-hmac \
-	@(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl||PACKAGE_strongswan-mod-wolfssl) \
+	@(PACKAGE_strongswan-mod-kdf||PACKAGE_strongswan-mod-openssl) \
 	+strongswan-mod-kernel-netlink \
 	+strongswan-mod-mgf1 \
 	+strongswan-mod-pubkey \
@@ -777,7 +775,6 @@ $(eval $(call BuildPlugin,unity,Cisco Unity extension,))
 $(eval $(call BuildPlugin,updown,updown firewall,+iptables +IPV6:ip6tables +iptables-mod-ipsec +kmod-ipt-ipsec))
 $(eval $(call BuildPlugin,vici,Versatile IKE Configuration Interface,))
 $(eval $(call BuildPlugin,whitelist,peer identity whitelisting,))
-$(eval $(call BuildPlugin,wolfssl,WolfSSL crypto,+PACKAGE_strongswan-mod-wolfssl:libwolfssl))
 $(eval $(call BuildPlugin,x509,x509 certificate,))
 $(eval $(call BuildPlugin,xauth-eap,EAP XAuth backend,))
 $(eval $(call BuildPlugin,xauth-generic,generic XAuth backend,))
