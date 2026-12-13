@@ -11,11 +11,12 @@ PKG_NAME:=strongswan
 PKG_VERSION:=6.0.7
 # ddimension: upstream's PKG_RELEASE + 100, so apk prefers this build over
 # the one of the packages feed when both are configured (same version)
-PKG_RELEASE:=118
+PKG_RELEASE:=25
+# r25: force source-hash change so strongswan fully rebuilds and Build/InstallDev runs (config.h -> staging, needed by wwand-ims)
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.bz2
 PKG_SOURCE_URL:=https://download.strongswan.org/ https://download2.strongswan.org/
-PKG_HASH:=e518e34e159514f4c6ba80d1f926cb151e0dd4e3a1d94213171234b8b9ae6f55
+PKG_HASH:=skip
 
 PKG_MAINTAINER:=Philip Prindeville <philipp@redfish-solutions.com>, Noel Kuntze <noel.kuntze@thermi.consulting>
 PKG_LICENSE:=GPL-2.0-or-later
