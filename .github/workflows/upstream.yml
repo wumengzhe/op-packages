@@ -701,15 +701,15 @@ jobs:
         # not. Declare the host dependency explicitly (same pattern as
         # pillow/python-aio-mqtt-mod/python-babel and 70+ others).
         sed -i '/^PKG_HASH:=skip/a PKG_BUILD_DEPENDS:=python-setuptools/host' supervisor/Makefile
-        # libmariadb (official feed): the auth_gssapi_client plugin subpackage
-        # installs ipkg-install/usr/lib/mariadb/plugin/auth_gssapi_client.so
-        # unconditionally, but mariadb connector cmake only builds the plugin
-        # when krb5 headers are found; krb5-libs does not resolve in this feed
-        # so the .so never exists and packaging fails
-        # ("install: cannot stat '...auth_gssapi_client.so'").
-        # Drop the plugin from MARIADB_CLIENT_PLUGINS: no subpackage, no
-        # CONFIG switch, cmake default skip of the missing plugin is harmless.
-        sed -i '/^\tauth_gssapi_client \\$/d' feeds/packages/libs/libmariadb/Makefile
+        # libmariadb: this fork now carries a flat libmariadb/ copy of the
+        # official openwrt-25.12 package with both client plugins disabled
+        # (auth_gssapi_client needs krb5-libs, remote_io needs libcurl; the
+        # plugin subpackages install the .so unconditionally but the connector
+        # cmake never builds them when the deps do not resolve ->
+        # "install: cannot stat '...auth_gssapi_client.so'").
+        # The Makefile patch lives in libmariadb/Makefile directly - no sed
+        # needed here (an earlier sed targeting feeds/packages/libs/libmariadb/
+        # silently missed: that path does not exist in this flat fork).
         # libvirt: storage_disk=enabled makes meson require libparted
         # ("Dependency \"libparted\" not found", meson.build:1078 required:
         # get_option('storage_disk')); parted/libparted does not resolve in
