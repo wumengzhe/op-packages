@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libvirt-python
 PKG_VERSION:=11.10.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PYPI_NAME:=libvirt-python
 PKG_HASH:=skip
@@ -13,7 +13,7 @@ PKG_LICENSE:=LGPL-2.1-or-later
 PKG_LICENSE_FILES:=COPYING
 PKG_CPE_ID:=cpe:/a:redhat:libvirt-python
 
-PKG_BUILD_DEPENDS:=libvirt python-setuptools
+PKG_BUILD_DEPENDS:=libvirt python-setuptools/host
 
 include $(TOPDIR)/feeds/packages/lang/python/pypi.mk
 include $(INCLUDE_DIR)/package.mk
