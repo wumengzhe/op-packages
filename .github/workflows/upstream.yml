@@ -733,6 +733,8 @@ jobs:
           sed -i '/^PKG_FILE:=/i\ifeq ($(ARCH),aarch64)\nPKG_ARCH:=arm64\nendif' upx-static/Makefile
 
     - name: Apply
+      env:
+        DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
       run: |
         Emoji=("🎉" "🤞" "✨" "🎁" "🎈" "🎄" "🎨" "💋" "🍓" "🍕" "🍉" "💐" "🌴" "🚀" "🛸" "🗽" "⛅" "🌈" "🔥" "⛄" "🐶" "🏅" "🦄" "🐤")
         git add .
@@ -749,6 +751,13 @@ jobs:
         git reset --soft HEAD^
         git add .
         git commit -m "${Emoji[$[$RANDOM % ${#Emoji[@]}]]} Sync $(date +%Y-%m-%d" "%H:%M:%S)"
+        # GITHUB_TOKEN is a GitHub App token: pushing commits that touch
+        # .github/workflows/* requires the "workflows" permission which the
+        # default token lacks ("refusing to allow a GitHub App to create or
+        # update workflow ... without workflows permission"). Push with the
+        # DISPATCH_TOKEN PAT instead - it covers both normal and workflow
+        # file changes.
+        git remote set-url origin "https://x-access-token:${DISPATCH_TOKEN}@github.com/wumengzhe/op-packages.git"
         git push -f
 
     - name: Trigger package build
