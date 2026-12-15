@@ -11,7 +11,7 @@ on:
       - '.gitignore'
       - '.github/diy/**'
   schedule:
-    - cron: 0 */12 * * *
+    - cron: 17 17 * * *
   workflow_dispatch:
     inputs:
       ssh:
