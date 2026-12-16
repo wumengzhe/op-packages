@@ -1,0 +1,26 @@
+name: Scheduled sync trigger
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+    - cron: '17 11 * * *'
+    - cron: '17 17 * * *'
+    - cron: '17 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch upstream sync
+        env:
+          TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+        run: |
+          curl -fsS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/wumengzhe/op-packages/actions/workflows/upstream.yml/dispatches" \
+            -d '{"ref":"main","inputs":{"ssh":"false"}}'
