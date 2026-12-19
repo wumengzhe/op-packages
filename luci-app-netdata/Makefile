@@ -1,17 +1,11 @@
-# SPDX-License-Identifier: GPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 #
-# Copyright (C) 2021-2025  sirpdboy  <herboy2008@gmail.com> https://github.com/sirpdboy/luci-app-netdata
+# Copyright (C) 2025 ImmortalWrt.org
 
 include $(TOPDIR)/rules.mk
 
-
-LUCI_TITLE:=LuCI app for netdata
+LUCI_TITLE:=LuCI support for Netdata
 LUCI_DEPENDS:=+netdata
-
-PKG_NAME:=luci-app-netdata
-PKG_VERSION:=2.0.4
-PKG_RELEASE:=5
-PKG_LICENSE:=GPL-3.0
 
 include $(TOPDIR)/feeds/luci/luci.mk
 
