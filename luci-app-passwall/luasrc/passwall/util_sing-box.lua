@@ -1255,8 +1255,8 @@ function gen_config_server(node)
 
 	if node.protocol == "hysteria" then
 		protocol_table = {
-			up = node.hysteria_up_mbps .. " Mbps",
-			down = node.hysteria_down_mbps .. " Mbps",
+			up = node.hysteria_up_mbps and (node.hysteria_up_mbps .. " Mbps") or nil,
+			down = node.hysteria_down_mbps and (node.hysteria_down_mbps .. " Mbps") or nil,
 			up_mbps = tonumber(node.hysteria_up_mbps),
 			down_mbps = tonumber(node.hysteria_down_mbps),
 			obfs = node.hysteria_obfs,
@@ -1882,7 +1882,7 @@ function gen_config(var)
 				local to_node = get_node_by_id(node.to_node)
 				if to_node then
 					-- Landing Node not support use special node.
-					if to_node.protocol:find("^_") then
+					if to_node.protocol and to_node.protocol:find("^_") then
 						to_node = nil
 					end
 				end
@@ -1939,9 +1939,9 @@ function gen_config(var)
 		gen_outbound_get_tag = function(flag, node_id, tag, proxy_table)
 			if not node_id or node_id == "nil" then return nil end
 			local node = get_node_by_id(node_id)
-			if not tag then tag = node[".name"] end
 			if node then
-				if proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2" then
+				if not tag then tag = node[".name"] end
+				if type(proxy_table) == "table" and (proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2") then
 					node.chain_proxy = proxy_table.chain_proxy
 					node.preproxy_node = proxy_table.chain_proxy == "1" and proxy_table.preproxy_node
 					node.to_node = proxy_table.chain_proxy == "2" and proxy_table.to_node
@@ -1997,7 +1997,7 @@ function gen_config(var)
 			local api_secret = api.fs.access(secret_file) and api.trim(api.fs.readfile(secret_file) or "") or ""
 			local fo_cur = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
 			if api_port and api_port ~= "" and fo_port and fo_port > 0 then
-				local cands = api.get_clash_api_candidates(fo_cur, 20)
+				local cands = api.get_clash_api_candidates(fo_cur)
 				local sel_tags = {}
 				local native_ids = {}
 				local base_tls_opts = build_proxy_tls_opts(singbox_settings) or {}
@@ -2005,7 +2005,7 @@ function gen_config(var)
 				local init_tag = nil
 				for _, cid in ipairs(cands) do
 					local cnode = get_node_by_id(cid)
-					if cnode and api.is_singbox_native_node(cnode) then
+					if cnode and api.is_singbox_hot_preloadable(cnode) then
 						local mtag = "psw-fo-" .. cid
 						local gen_tag = gen_outbound_get_tag(flag, cid, mtag, api.clone(base_tls_opts))
 						if gen_tag == mtag then

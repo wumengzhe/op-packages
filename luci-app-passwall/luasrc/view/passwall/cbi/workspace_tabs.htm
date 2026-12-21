@@ -18,7 +18,7 @@ local active = self.ws_active or ""
 	</li>
 </ul>
 <% elseif domain == "shunt" then
-	local has_shunt_core = api.is_finded("sing-box") or api.is_finded("xray")
+	local has_shunt_core = api.finded_com("sing-box") or api.finded_com("xray")
 	if has_shunt_core then
 -%>
 <ul class="cbi-tabmenu" style="margin-bottom:12px;">

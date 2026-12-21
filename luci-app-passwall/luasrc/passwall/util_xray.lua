@@ -755,7 +755,7 @@ function gen_config_server(node)
 		}
 	end
 
-	if node.fallback and node.fallback == "1" then
+	if node.fallback and node.fallback == "1" and type(node.fallback_list) == "table" then
 		local fallbacks = {}
 		for i = 1, #node.fallback_list do
 			local fallbackStr = node.fallback_list[i]
@@ -1079,6 +1079,11 @@ function gen_config(var)
 	local udp_proxy_drop_ports = var["udp_proxy_drop_ports"]
 	local run_in_global = var["run_in_global"]
 	NO_RUN = var["no_run"]
+	fragment_table = nil
+	noise_table = nil
+	GLOBAL.DNS_SERVER = {}
+	GLOBAL.DNS_HOSTNAME = {}
+	GLOBAL.VPS_EXCLUDE = {}
 
 	local dns_domain_rules = {}
 	local dns = nil
@@ -1472,9 +1477,9 @@ function gen_config(var)
 		function gen_outbound_get_tag(flag, node_id, tag, proxy_table)
 			if not node_id or node_id == "" or node_id == "nil" then return nil end
 			local node = get_node_by_id(node_id)
-			if not tag then tag = node[".name"] end
 			if node then
-				if proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2" then
+				if not tag then tag = node[".name"] end
+				if type(proxy_table) == "table" and (proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2") then
 					node.chain_proxy = proxy_table.chain_proxy
 					node.preproxy_node = proxy_table.chain_proxy == "1" and proxy_table.preproxy_node
 					node.to_node = proxy_table.chain_proxy == "2" and proxy_table.to_node
@@ -1629,7 +1634,7 @@ function gen_config(var)
 				settings = {allowedNetwork = "tcp,udp", followRedirect = true},
 				streamSettings = {sockopt = {tproxy = "tproxy"}},
 				sniffing = {
-					enabled = xray_settings.sniffing_override_dest == "1" or node.protocol == "_shunt"
+					enabled = xray_settings.sniffing_override_dest == "1" or (node and node.protocol == "_shunt") or false
 				}
 			}
 			if inbound.sniffing.enabled == true then
@@ -2347,6 +2352,11 @@ if arg[1] then
 		if arg[2] then
 			var = jsonc.parse(arg[2])
 		end
-		print(func(var))
+		local res = func(var)
+		if res and res ~= "" then
+			print(res)
+		else
+			os.exit(1)
+		end
 	end
 end

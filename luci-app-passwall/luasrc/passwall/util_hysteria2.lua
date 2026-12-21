@@ -201,8 +201,7 @@ end
 function gen_config(var)
 	local node_id = var and var["node"]
 	if not node_id then
-		print("node 不能为空")
-		return
+		return nil
 	end
 	local node = api.uci_get_c(node_id)
 	local config = gen_config_from_node(node, var)
@@ -212,12 +211,17 @@ end
 _G.gen_config = gen_config
 
 if arg[1] then
-	local func =_G[arg[1]]
+	local func = _G[arg[1]]
 	if func then
 		local var = nil
 		if arg[2] then
 			var = jsonc.parse(arg[2])
 		end
-		print(func(var))
+		local res = func(var)
+		if res and res ~= "" then
+			print(res)
+		else
+			os.exit(1)
+		end
 	end
 end

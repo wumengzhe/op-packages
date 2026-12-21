@@ -42,15 +42,15 @@ function index()
 	entry({"admin", "services", appname, "settings"}, cbi(appname .. "/client/global"), _("Overview & Basic"), 1).dependent = true
 	entry({"admin", "services", appname, "node_list"}, cbi(appname .. "/client/node_list"), _("Nodes & Subscriptions"), 2).dependent = true
 	entry({"admin", "services", appname, "node_subscribe"}, call("redirect_to_node_subscribe")).leaf = true
-	if api.is_finded("sing-box") or api.is_finded("xray") then
+	if api.finded_com("sing-box") or api.finded_com("xray") then
 		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Shunt & Devices"), 3).dependent = true
 	else
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Shunt & Devices"), 3).leaf = true
 	end
-	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Connections & Diagnostics"), 4).leaf = true
-	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("System & Advanced"), 5).leaf = true
+	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("System & Advanced"), 4).leaf = true
+	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Connections & Diagnostics"), 5).leaf = true
 	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover")).leaf = true
-	if api.is_finded("sing-box") or api.is_finded("xray") then
+	if api.finded_com("sing-box") or api.finded_com("xray") then
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule")).leaf = true
 	end
 	entry({"admin", "services", appname, "acl"}, call("redirect_to_acl")).leaf = true
@@ -806,7 +806,7 @@ function index_status()
 	if not default_acl_on then
 		e.dns_mode_status = false
 	elseif dns_mode_backend == "chinadns-ng" then
-		e.dns_mode_status = luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep 'default' | grep 'chinadns_ng' >/dev/null" % api.TMP_PATH) == 0
+		e.dns_mode_status = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'chinadns_ng'" % api.TMP_PATH) == 0
 	else
 		local dnsmasq_pid_file = api.TMP_PATH .. "/acl/default/dnsmasq.pid"
 		if fs.access(dnsmasq_pid_file) then
@@ -827,9 +827,9 @@ function index_status()
 			has_tproxy = (mods:find("TPROXY") or mods:find("nft_tproxy")) and "1" or "0"
 			api.set_cache_var("HAS_TPROXY", has_tproxy)
 		end
-		e["tcp_status"] = luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep 'default' | grep 'global' >/dev/null" % api.TMP_PATH) == 0
+		e["tcp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
 		if has_tproxy == "1" then
-			e["udp_status"] = luci.sys.call("/bin/busybox top -bn1 | grep -v -E 'grep|naive' | grep '%s/bin/' | grep 'default' | grep 'global' >/dev/null" % api.TMP_PATH) == 0
+			e["udp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v 'naive' | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
 		end
 	end
 
@@ -917,13 +917,14 @@ function socks_status()
 	local index = http.formvalue("index")
 	local id = http.formvalue("id")
 	e.index = index
-	e.socks_status = luci.sys.call(string.format("/bin/busybox top -bn1 | grep -v -E 'grep|acl/|acl_' | grep '%s/bin/' | grep '/%s' > /dev/null", appname, id)) == 0
-	local use_http = uci_get(id, "http_port") or 0
+	local valid_id = (type(id) == "string" and id:match("^[%w_%-]+$") ~= nil)
+	e.socks_status = valid_id and (luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q '/%s'", appname, id)) == 0) or false
+	local use_http = valid_id and uci_get(id, "http_port") or 0
 	e.use_http = 0
 	e.http_status = false
-	if tonumber(use_http) > 0 then
+	if valid_id and (tonumber(use_http) or 0) > 0 then
 		e.use_http = 1
-		e.http_status = luci.sys.call(string.format("/bin/busybox top -bn1 | grep -v -E 'grep|acl/|acl_' | grep '%s/bin/' | grep '/%s' | grep -E '\\+http|_http' > /dev/null", appname, id)) == 0
+		e.http_status = luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep '/%s' | grep -q -E '\\+http|_http'", appname, id)) == 0
 	end
 	http_write_json(e)
 end
@@ -1261,7 +1262,9 @@ function clear_all_nodes()
 	end)
 	uci_foreach("subscribe_list", function(t)
 		uci_del(t[".name"], "md5")
-		uci_del(t[".name"], "chain_proxy")
+		if t.chain_proxy == "1" or t.chain_proxy == "2" then
+			uci_del(t[".name"], "chain_proxy")
+		end
 		uci_del(t[".name"], "preproxy_node")
 		uci_del(t[".name"], "to_node")
 	end)
@@ -1603,7 +1606,7 @@ function server_status()
 	local e = {}
 	local id = http.formvalue("id") or ""
 	e.index = http.formvalue("index")
-	e.status = id:match("^[%w_%-]+$") ~= nil and luci.sys.call(string.format("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep -Fi %s >/dev/null", appname .. "_server", util.shellquote(id))) == 0
+	e.status = id:match("^[%w_%-]+$") ~= nil and luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -q -Fi %s", appname .. "_server", util.shellquote(id))) == 0
 	http_write_json(e)
 end
 
@@ -2052,7 +2055,7 @@ function fetch_certsha256()
 	local ntype = (id ~= "") and uci_get(id, "type") or ""
 	local protocol = (id ~= "") and uci_get(id, "protocol") or ""
 	local h3, timeout = false, 10
-	if protocol == "hysteria2" or ntype == "Hysteria2" or protocol == "tuic" or protocol == "masque" then
+	if protocol == "hysteria2" or ntype == "Hysteria2" or protocol == "hysteria" or protocol == "tuic" or protocol == "masque" then
 		h3 = true
 		timeout = 60
 		if port == 0 then
@@ -2060,7 +2063,7 @@ function fetch_certsha256()
 			port = tonumber(hop:match("^%s*(%d+)")) or 0
 		end
 	end
-	if address == "" or port == 0 then
+	if address == "" or not port or port == 0 then
 		http_write_json_error()
 		return
 	end
@@ -2319,7 +2322,7 @@ function quick_toggle()
 	if act == "start" then
 		local normal_count = 0
 		uci_foreach("nodes", function(n)
-			if not (n.protocol and n.protocol:find("^_")) and n.address and n.address ~= "" then
+			if not (n.protocol and n.protocol:find("^_")) and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
 				normal_count = normal_count + 1
 			end
 		end)
@@ -2468,7 +2471,7 @@ function quick_setup()
 
 	local before_count = 0
 	uci_foreach("nodes", function(n)
-		if not (n.protocol and n.protocol:find("^_")) and n.address and n.address ~= "" then
+		if not (n.protocol and n.protocol:find("^_")) and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
 			before_count = before_count + 1
 		end
 	end)
@@ -2479,7 +2482,7 @@ function quick_setup()
 	uci:load(c_config)
 	local after_count = 0
 	uci_foreach("nodes", function(n)
-		if not (n.protocol and n.protocol:find("^_")) and n.address and n.address ~= "" then
+		if not (n.protocol and n.protocol:find("^_")) and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
 			after_count = after_count + 1
 		end
 	end)
@@ -3193,7 +3196,7 @@ local function ensure_vps_firewall_bypass(nid)
 	local ndhost = uci_get(nid, "download_address") or ""
 	if nhost ~= "" or ndhost ~= "" then
 		local cmd = string.format(
-			"( . /usr/share/passwall/%s.sh; filter_vps_addr %s %s ) </dev/null >/dev/null 2>&1 &",
+			"(/usr/share/passwall/%s.sh filter_vps_addr %s %s) </dev/null >/dev/null 2>&1 &",
 			use_tables,
 			nhost ~= "" and util.shellquote(nhost) or "",
 			ndhost ~= "" and util.shellquote(ndhost) or ""
@@ -3692,7 +3695,7 @@ function shunt_rule_save()
 
 	local ip_lines = {}
 	for _, line in ipairs(split_clean_lines(payload.ip_cidrs)) do
-		if line:sub(1, 1) == "#" or line:find("^geoip[/:]") or line:find("^rule%-set:") then
+		if line:sub(1, 1) == "#" or line:find("^geoip[/:]") or line:find("^rule%-set:") or line:find("^rs:") then
 			ip_lines[#ip_lines + 1] = line
 		elseif api.datatypes.ipmask4(line) or api.datatypes.ipmask6(line) or api.datatypes.ip4addr(line) or api.datatypes.ip6addr(line) then
 			ip_lines[#ip_lines + 1] = line
@@ -3875,9 +3878,26 @@ function quick_pin_rule()
 			return
 		end
 		local shunt_id = simple_util.ensure_singleton_shunt()
+		local clean_tok = tok:gsub("[^%w]", ""):lower()
+		local dev_sfx = (#clean_tok <= 16 and clean_tok ~= "") and clean_tok
+			or (clean_tok:sub(1, 10) .. "_" .. (api.md5_string(tok:lower()) or ""):sub(1, 6))
+		local function resolve_dev_sec_id(pfx)
+			local full_id = pfx .. dev_sfx
+			if uci_get(full_id) then return full_id end
+			local legacy_id = pfx .. clean_tok:sub(1, 10)
+			if legacy_id ~= full_id and uci_get(legacy_id) then
+				local ex_src = uci_get(legacy_id, "sources")
+				if type(ex_src) == "string" and ex_src:lower() == tok:lower() then
+					return legacy_id
+				elseif type(ex_src) == "table" and #ex_src == 1 and tostring(ex_src[1]):lower() == tok:lower() then
+					return legacy_id
+				end
+			end
+			return full_id
+		end
 		if not is_shunt and (api.finded_com("sing-box") or api.finded_com("xray")) then
 			if policy == "direct" then
-				local aid = "acl_" .. (tok:gsub("[^%w]", ""):lower():sub(1, 10))
+				local aid = resolve_dev_sec_id("acl_")
 				if not uci_get(aid) then
 					uci:section(c_config, "acl_rule", aid)
 				end
@@ -3902,7 +3922,7 @@ function quick_pin_rule()
 		elseif policy:find("^node:") then
 			target_out = policy:sub(6)
 		end
-		local rid = "spl_dev_" .. (tok:gsub("[^%w]", ""):lower():sub(1, 10))
+		local rid = resolve_dev_sec_id("spl_dev_")
 		local r_rmk = i18n.translate("Device Policy") .. ": " .. (dev_name ~= "" and dev_name or tok)
 		local first_rule_idx = get_shunt_rule_anchor_indices(rid)
 		if not uci_get(rid) then
@@ -4074,7 +4094,7 @@ function node_overview_data()
 
 	uci_foreach("nodes", function(nd)
 		local proto = nd.protocol or ""
-		if not proto:find("^_") and nd.address and nd.address ~= "" then
+		if not proto:find("^_") and ((nd.address and nd.address ~= "") or nd.hysteria2_realms == "1") then
 			total_normal = total_normal + 1
 			local grp = (nd.group and nd.group ~= "") and nd.group:lower() or "default"
 			local gs = group_stats[grp]
