@@ -472,7 +472,7 @@ end
 
 function exec_call(cmd)
 	math.randomseed(os.time())
-	local tag = "\x01__RC__" .. tostring(math.random(100000, 999999)) .. "\x01"
+	local tag = "\001__RC__" .. tostring(math.random(100000, 999999)) .. "\001"
 	local f = io.popen('(' .. cmd .. ') 2>&1; printf "\\n' .. tag .. '%d" "$?"')
 	local out = f:read("*a") or ""
 	f:close()
@@ -1176,7 +1176,7 @@ function get_valid_nodes()
 				end
 			end
 			local port = e.port or e.hysteria_hop or e.hysteria2_hop
-			local is_realm = (e.type == "Hysteria2" or e.protocol == 'hysteria2') and e.hysteria2_realms or nil
+			local is_realm = (e.type == "Hysteria2" or e.protocol == 'hysteria2') and (e.hysteria2_realms == "1") or nil
 			if (port and e.address) or is_realm then
 				local address = e.address
 				if is_ip(address) or datatypes.hostname(address) or is_realm then
@@ -1300,7 +1300,7 @@ function get_node_remarks(n)
 				end
 				type_name = type_name .. " " .. protocol
 			end
-			if (n.type == "Hysteria2" or n.protocol == 'hysteria2') and n.hysteria2_realms then
+			if (n.type == "Hysteria2" or n.protocol == 'hysteria2') and n.hysteria2_realms == "1" then
 				type_name = type_name .. " Realm"
 			end
 			remarks = trim("%s：[%s]" % {type_name, n.remarks})
@@ -3811,26 +3811,31 @@ function cleanEmptyTables(t)
 end
 
 function fetch_cert_sha256(host, port, sni, timeout, http3)
-	if not host then return "" end
+	host = trim(tostring(host or ""))
+	if host == "" then return "" end
 	port = tonumber(port) or 443
-	sni = sni or host
+	local raw_host = get_ipv6_only(host)
+	if raw_host == "" then raw_host = host end
+	local addr_host = is_ipv6(host) and get_ipv6_full(host) or host
+	sni = trim(tostring(sni or ""))
+	if sni == "" then sni = raw_host end
 	timeout = tonumber(timeout) or 5
 	local cmd
 	if http3 then
 		cmd = string.format(
-			"timeout %d curl --http3 -k -w '%%{certs}' -o /dev/null https://%s:%d 2>/dev/null " ..
+			"timeout %d curl --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null " ..
 			"| awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}' " ..
 			"| openssl x509 -outform der 2>/dev/null " ..
 			"| sha256sum 2>/dev/null",
-			timeout, host, port
+			timeout, util.shellquote(string.format("https://%s:%d", addr_host, port))
 		)
 	else
 		cmd = string.format(
-			"timeout %d openssl s_client -connect %s:%d -servername %s -showcerts </dev/null 2>/dev/null " ..
+			"timeout %d openssl s_client -connect %s -servername %s -showcerts </dev/null 2>/dev/null " ..
 			"| awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}' " ..
 			"| openssl x509 -outform der 2>/dev/null " ..
 			"| sha256sum 2>/dev/null",
-			timeout, host, port, sni
+			timeout, util.shellquote(string.format("%s:%d", addr_host, port)), util.shellquote(sni)
 		)
 	end
 	local out = trim(sys.exec(cmd))

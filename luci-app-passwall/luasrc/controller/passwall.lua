@@ -722,6 +722,7 @@ function get_ip_geo_info()
 	local fo_is_clash = fo_active and (api.get_cache_var("FAILOVER_BACKEND") == "clash_api")
 	local fo_port = (fo_active and not fo_is_clash) and (api.get_cache_var("FAILOVER_PORT") or "") or ""
 	local proxy_arg = ""
+	local cn_target_ip = nil
 	local target_api_url = "http://ip-api.com/json/"
 
 	if default_acl_on then
@@ -738,8 +739,9 @@ function get_ip_geo_info()
 			if fo_port ~= "" and api.get_cache_var("FAILOVER_SHUNT_NODE") == run_node then
 				proxy_arg = "-x " .. util.shellquote("socks5h://127.0.0.1:" .. fo_port) .. " "
 			elseif live_socks ~= "" then
-				local cn_ip = api.trim(luci.sys.exec('/usr/bin/curl --connect-timeout 3 -m 4 -LfsA "Mozilla/5.0" -x ' .. util.shellquote("socks5h://" .. live_socks) .. ' https://4.ipw.cn 2>/dev/null') or "")
+				local cn_ip = api.trim(luci.sys.exec('/usr/bin/curl --connect-timeout 2 -m 4 -LfsA "Mozilla/5.0" -x ' .. util.shellquote("socks5h://" .. live_socks) .. ' https://4.ipw.cn 2>/dev/null') or "")
 				if cn_ip ~= "" and (api.datatypes.ip4addr(cn_ip) or api.datatypes.ip6addr(cn_ip)) then
+					cn_target_ip = cn_ip
 					target_api_url = "http://ip-api.com/json/" .. cn_ip
 					proxy_arg = ""
 				else
@@ -750,20 +752,46 @@ function get_ip_geo_info()
 			proxy_arg = "-x " .. util.shellquote("socks5h://" .. live_socks) .. " "
 		end
 	end
-	local result = luci.sys.exec('/usr/bin/curl --connect-timeout 3 -m 5 -LfsA "Mozilla/5.0" ' .. proxy_arg .. util.shellquote(target_api_url))
-	local info = jsonParse(result or "") or {}
-	local raw_cc = (type(info.countryCode) == "string") and info.countryCode:match("^[A-Za-z][A-Za-z0-9_%-]*$") or nil
+
+	local raw_out = luci.sys.exec('/usr/bin/curl --connect-timeout 2 -m 4 -LsA "Mozilla/5.0" -w "\n%{http_code}" ' .. proxy_arg .. util.shellquote(target_api_url) .. ' 2>/dev/null') or ""
+	local body, http_code = raw_out:match("^(.*)\n(%d%d%d)%s*$")
+	if not http_code then
+		body = raw_out
+		http_code = "000"
+	end
+	local info = (http_code == "200") and (jsonParse(body or "") or {}) or {}
+	local ip_val = (type(info.query) == "string" and info.status ~= "fail") and info.query or ""
+	local raw_cc_str = (type(info.countryCode) == "string") and info.countryCode or nil
+	local api_country = (type(info.country) == "string" and info.country ~= "") and info.country or nil
+	local isp_val = (type(info.isp) == "string") and info.isp or ""
+
+	-- If tunnel/WAN is reachable (http_code ~= "000") but ip-api.com rate-limited (HTTP 429) or failed over plain HTTP, seamlessly fall back to HTTPS ipwho.is
+	if ip_val == "" and http_code ~= "000" then
+		local fb_url = "https://ipwho.is/" .. (cn_target_ip or "")
+		local fb_raw = luci.sys.exec('/usr/bin/curl --connect-timeout 2 -m 4 -LfsA "Mozilla/5.0" ' .. proxy_arg .. util.shellquote(fb_url) .. ' 2>/dev/null') or ""
+		local fb = jsonParse(fb_raw) or {}
+		if fb.success ~= false and type(fb.ip) == "string" and fb.ip ~= "" then
+			ip_val = fb.ip
+			raw_cc_str = (type(fb.country_code) == "string" and fb.country_code ~= "") and fb.country_code or raw_cc_str
+			api_country = (type(fb.country) == "string" and fb.country ~= "") and fb.country or api_country
+			local conn = (type(fb.connection) == "table") and fb.connection or {}
+			isp_val = (type(conn.isp) == "string" and conn.isp ~= "" and conn.isp)
+				or (type(conn.org) == "string" and conn.org ~= "" and conn.org)
+				or isp_val
+		end
+	end
+
+	local raw_cc = raw_cc_str and raw_cc_str:match("^[A-Za-z][A-Za-z0-9_%-]*$") or nil
 	local cc = raw_cc and string.upper(raw_cc) or nil
 	local flag = cc and string.lower(cc) or "un"
 	local has_flag = (flag ~= "un") and (fs.access("/www/luci-static/passwall/flags/" .. flag .. ".svg") and true or false) or false
-	local api_country = (type(info.country) == "string" and info.country ~= "") and info.country or nil
 	return {
 		flag = flag,
 		flag_code = cc or "",
 		has_flag = has_flag,
 		country = (cc and get_country_name(cc)) or api_country or (cc or "Unknown"),
-		ip = info.query or "",
-		isp = info.isp or ""
+		ip = ip_val,
+		isp = isp_val
 	}
 end
 
@@ -2018,17 +2046,18 @@ end
 function fetch_certsha256()
 	local id = http.formvalue("id") or ""
 	local address = (id ~= "") and uci_get(id, "address") or ""
-	local port = (id ~= "") and uci_get(id, "port") or 0
+	local port = tonumber((id ~= "") and uci_get(id, "port") or "") or 0
 	local sni = (id ~= "") and uci_get(id, "tls_serverName") or ""
 	sni = (sni ~= "") and sni or address
-	local protocol = uci_get(id, "protocol")
+	local ntype = (id ~= "") and uci_get(id, "type") or ""
+	local protocol = (id ~= "") and uci_get(id, "protocol") or ""
 	local h3, timeout = false, 10
-	if protocol == "hysteria2" then
+	if protocol == "hysteria2" or ntype == "Hysteria2" or protocol == "tuic" or protocol == "masque" then
 		h3 = true
 		timeout = 60
 		if port == 0 then
-			local hop = uci_get(id, "hysteria2_hop") or "0"
-			port = tonumber(hop:match("^%s*(%d+)"))
+			local hop = uci_get(id, "hysteria2_hop") or uci_get(id, "hysteria_hop") or "0"
+			port = tonumber(hop:match("^%s*(%d+)")) or 0
 		end
 	end
 	if address == "" or port == 0 then
@@ -4182,11 +4211,14 @@ function preview_node_outbound()
 	local ok, res = pcall(function()
 		if core_type == "Xray" then
 			local util_xray = require "luci.passwall.util_xray"
-			local ob = util_xray.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil)
+			local ob = util_xray.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil, true)
 			return ob
+		elseif core_type == "Hysteria2" then
+			local util_hy2 = require "luci.passwall.util_hysteria2"
+			return util_hy2.gen_config_from_node(node_tbl, { local_socks_address = "127.0.0.1", local_socks_port = "1080" })
 		else
 			local util_sb = require "luci.passwall.util_sing-box"
-			local ob = util_sb.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil)
+			local ob = util_sb.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil, true)
 			if type(ob) == "table" then
 				for k, _ in pairs(ob) do
 					if type(k) == "string" and k:sub(1, 1) == "_" then

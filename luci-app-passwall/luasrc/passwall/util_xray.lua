@@ -80,7 +80,7 @@ local function get_log_level(s)
 	return s
 end
 
-function gen_outbound(flag, node, tag, proxy_table)
+local function _gen_outbound_impl(flag, node, tag, proxy_table)
 	local result = nil
 	if node then
 		local node_id = node[".name"]
@@ -92,8 +92,8 @@ function gen_outbound(flag, node, tag, proxy_table)
 		local proxy_tag, dialer_proxy_tag, fragment, noise
 		if proxy_table ~= nil and type(proxy_table) == "table" then
 			proxy_tag = proxy_table.tag or nil
-			fragment = (proxy_table.fragment and not node.hysteria2_realms) and true or nil
-			noise = (proxy_table.noise and not node.hysteria2_realms) and true or nil
+			fragment = (proxy_table.fragment and node.hysteria2_realms ~= "1") and true or nil
+			noise = (proxy_table.noise and node.hysteria2_realms ~= "1") and true or nil
 		end
 
 		if node.type ~= "Xray" then
@@ -414,7 +414,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 							end
 							udp[#udp+1] = o
 						end
-						if node.hysteria2_realms then
+						if node.hysteria2_realms == "1" then
 							local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 							local url, stun
 							if realm then
@@ -529,7 +529,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 			}
 		}
 
-		if node.protocol == "hysteria" and node.hysteria2_realms then
+		if node.protocol == "hysteria" and node.hysteria2_realms == "1" then
 			local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 			if realm then
 				result.settings.address = realm.address
@@ -616,6 +616,18 @@ function gen_outbound(flag, node, tag, proxy_table)
 		end
 	end
 	return result
+end
+
+function gen_outbound(flag, node, tag, proxy_table, no_run_override)
+	if no_run_override == nil then
+		return _gen_outbound_impl(flag, node, tag, proxy_table)
+	end
+	local prev_no_run = NO_RUN
+	NO_RUN = no_run_override
+	local ok, res = pcall(_gen_outbound_impl, flag, node, tag, proxy_table)
+	NO_RUN = prev_no_run
+	if not ok then error(res) end
+	return res
 end
 
 function gen_config_server(node)
@@ -935,7 +947,7 @@ function gen_config_server(node)
 								end
 								udp[#udp+1] = o
 							end
-							if node.hysteria2_realms then
+							if node.hysteria2_realms == "1" then
 								local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 								local url, stun
 								if realm then
