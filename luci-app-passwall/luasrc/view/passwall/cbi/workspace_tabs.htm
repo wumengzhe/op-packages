@@ -21,14 +21,73 @@ local active = self.ws_active or ""
 	local has_shunt_core = api.finded_com("sing-box") or api.finded_com("xray")
 	if has_shunt_core then
 -%>
-<ul class="cbi-tabmenu" style="margin-bottom:12px;">
-	<li class="<%=active == 'pipeline' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('simple_shunt')%>"><%:Shunt & Device Pipeline%></a>
+<style>
+	/* Hide inner duplicate section cbi-tabmenu since all 4 shunt tabs are flattened into one bar */
+	#cbi-<%=api.appname%> .cbi-section > ul.cbi-tabmenu {
+		display: none !important;
+	}
+</style>
+<ul class="cbi-tabmenu" id="pw_shunt_flat_tabs" style="margin-bottom:12px;">
+	<li id="pw_sft_rules" data-sft="rules" class="<%=active == 'pipeline' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('simple_shunt')%>" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rules', this.href);"><%:Shunt Rules%></a>
 	</li>
-	<li class="<%=active == 'rule' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>"><%:Custom Lists & Geo Rules%></a>
+	<li id="pw_sft_params" data-sft="params" class="cbi-tab-disabled">
+		<a href="<%=api.url('simple_shunt')%>?tab=params" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('params', this.href);"><%:Shunt Parameters%></a>
+	</li>
+	<li id="pw_sft_custom_list" data-sft="custom_list" class="<%=active == 'rule' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('rule')%>?tab=custom_list" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('custom_list', this.href);"><%:Custom Rule Lists%></a>
+	</li>
+	<li id="pw_sft_rule_update" data-sft="rule_update" class="cbi-tab-disabled">
+		<a href="<%=api.url('rule')%>?tab=rule_update" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rule_update', this.href);"><%:Rule Library & Update%></a>
 	</li>
 </ul>
+<script type="text/javascript">
+	(function() {
+		var CUR_PAGE = "<%=active%>";
+		function syncFlatTabHighlight() {
+			var innerActive = document.querySelector('#cbi-<%=api.appname%> .cbi-section > ul.cbi-tabmenu > li.cbi-tab');
+			var key = "";
+			if (innerActive && innerActive.id) {
+				var parts = innerActive.id.split(".");
+				key = parts[parts.length - 1] || "";
+			}
+			if (!key) {
+				key = (CUR_PAGE === "rule") ? "custom_list" : "rules";
+			}
+			["rules", "params", "custom_list", "rule_update"].forEach(function(k) {
+				var li = document.getElementById("pw_sft_" + k);
+				if (li) li.className = (k === key) ? "cbi-tab" : "cbi-tab-disabled";
+			});
+		}
+		window.pwSwitchFlatShuntTab = function(targetKey, fallbackHref) {
+			var onPipeline = (CUR_PAGE === "pipeline" && (targetKey === "rules" || targetKey === "params"));
+			var onRule = (CUR_PAGE === "rule" && (targetKey === "custom_list" || targetKey === "rule_update"));
+			if (onPipeline || onRule) {
+				var nativeLi = document.querySelector('#cbi-<%=api.appname%> .cbi-section > ul.cbi-tabmenu > li[id$=".' + targetKey + '"]');
+				if (nativeLi) {
+					var m = nativeLi.id.match(/^tab\.(.+)\.([^.]+)$/);
+					if (m && typeof cbi_t_switch === "function") {
+						try { cbi_t_switch(m[1], m[2]); } catch (e) {}
+					}
+					var a = nativeLi.querySelector("a") || nativeLi;
+					if (a && !nativeLi.classList.contains("cbi-tab")) a.click();
+					syncFlatTabHighlight();
+					return false;
+				}
+			}
+			window.location.href = fallbackHref;
+			return false;
+		};
+		window.pwOpenShuntParamsTab = function() {
+			window.pwSwitchFlatShuntTab("params", "<%=api.url('simple_shunt')%>?tab=params");
+		};
+		document.addEventListener("DOMContentLoaded", function() {
+			syncFlatTabHighlight();
+			setTimeout(syncFlatTabHighlight, 90);
+			setTimeout(syncFlatTabHighlight, 240);
+		});
+	})();
+</script>
 <%
 	end
 end -%>

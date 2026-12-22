@@ -699,15 +699,21 @@ end
 			</div>
 		</div>
 
-		<div id="_pw_quickstart_box" class="pw-quickstart" style="<%=init_normal_count == 0 and '' or 'display:none;'%>">
+		<div id="_pw_quickstart_box" class="pw-quickstart" style="<%=init_normal_count == 0 and '' or 'display:none;'%>"
+			ondragover="event.preventDefault();"
+			ondrop="event.preventDefault();if(event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0]&&window.pwLoadQuickStartFile)window.pwLoadQuickStartFile(event.dataTransfer.files[0]);">
 			<div class="pw-quickstart-head">
-				<span class="pw-quickstart-title">⚡ <%:Quick Start & One-Click Import%></span>
-				<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById('_pw_quickstart_box').style.display='none'"><%:Hide%></a>
+				<span class="pw-quickstart-title">⚡ <%:Smart Import & One-Click Start%></span>
+				<span style="display:inline-flex;align-items:center;gap:10px;">
+					<label style="font-size:12px;cursor:pointer;text-decoration:underline;margin:0;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0]&&window.pwLoadQuickStartFile)window.pwLoadQuickStartFile(this.files[0]);this.value='';" /></label>
+					<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById('_pw_quickstart_box').style.display='none'"><%:Hide%></a>
+				</span>
 			</div>
 			<div class="pw-quickstart-desc">
-				<%:Paste an airport subscription URL (https://...), node share links (vless://, hy2://, vmess://, ss://, trojan://, etc., one per line), or Clash YAML below. PassWall will automatically recognize the format, select the first available proxy node, and start PassWall in one click.%>
+				<%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON.%>
 			</div>
-			<textarea id="pw_qs_input" class="cbi-input-textarea" placeholder="https://example.com/api/v1/client/subscribe?token=...&#10;vless://uuid@server:443?security=reality...#HK-01&#10;hy2://password@server:443?...#SG-01"></textarea>
+			<textarea id="pw_qs_input" class="cbi-input-textarea" oninput="if(window.pwScheduleQsPreview)window.pwScheduleQsPreview()" placeholder="https://example.com/api/v1/client/subscribe?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?security=reality...#HK-01 (or drag & drop YAML / JSON)"></textarea>
+			<div id="pw_qs_preview_bar" style="display:none;margin-top:6px;padding:6px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12px;"></div>
 			<div class="pw-quickstart-foot">
 				<div class="pw-quickstart-opts">
 					<label style="display:inline-flex;align-items:center;gap:6px;margin:0;">
@@ -766,6 +772,28 @@ end
 				<button type="button" class="btn cbi-button cbi-button-action pw-probe-all-btn" onclick="pwCheckAllSites()" title="<%:Test All Connectivity%>">
 					<%:Latency Test%>
 				</button>
+				<button type="button" class="btn cbi-button cbi-button-neutral pw-probe-all-btn" onclick="pwToggleUnlockStrip()" title="<%:Check Netflix, Disney+, YouTube, ChatGPT, Gemini & TikTok unlock status%>">
+					<%:Unlock Check%>
+				</button>
+			</div>
+		</div>
+		<div id="pw_unlock_strip" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;">
+			<div id="pw_unlock_items" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;"></div>
+			<div style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
+				<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_unlock_refresh_btn" style="padding:1px 9px;font-size:11.5px;margin:0 !important;" onclick="pwRunUnlockProbe(true)">↻ <%:Retest%></button>
+				<a href="javascript:void(0)" style="font-size:12px;opacity:0.72;" onclick="document.getElementById('pw_unlock_strip').style.display='none'"><%:Hide%></a>
+			</div>
+		</div>
+		<div id="pw_fault_alert_box" class="alert-message warning pw-inline-alert" style="display:none;margin-top:10px;margin-bottom:0;">
+			<div class="pw-alert-body" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">
+				<div style="min-width:0;flex:1 1 280px;">
+					<div style="font-weight:700;font-size:13px;" id="pw_fault_alert_title"></div>
+					<div style="font-size:12px;opacity:0.9;margin-top:2px;" id="pw_fault_alert_advice"></div>
+				</div>
+				<div style="display:inline-flex;align-items:center;gap:6px;">
+					<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=diag"><%:Diagnose%></a>
+					<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwDownloadDiagFromBanner(this)"><%:Export Redacted Diagnostics%></button>
+				</div>
 			</div>
 		</div>
 	</div>
@@ -803,6 +831,86 @@ end
 			var lsData = null;
 			var lsBusy = false;
 			var lsToastTimer = null;
+
+
+			var UNLOCK_PROBE_URL = '<%=api.url("unlock_probe")%>';
+			var DIAG_EXPORT_URL = '<%=api.url("export_diagnostics")%>';
+			var unlockBusy = false;
+
+			window.pwDownloadDiagFromBanner = function(btn) {
+				if (btn) btn.disabled = true;
+				fetch(DIAG_EXPORT_URL, { method: "POST" })
+					.then(function(r) {
+						if (!r.ok) throw new Error("<%:Failed to generate diagnostics package!%>");
+						var fn = r.headers.get("X-Backup-Filename") || "passwall-diagnostics.tar.gz";
+						return r.blob().then(function(b) { return { blob: b, fn: fn }; });
+					})
+					.then(function(res) {
+						var u = window.URL.createObjectURL(res.blob);
+						var a = document.createElement("a");
+						a.href = u;
+						a.download = res.fn;
+						document.body.appendChild(a);
+						a.click();
+						a.remove();
+						window.URL.revokeObjectURL(u);
+					})
+					.catch(function(e) { alert(e.message); })
+					.finally(function() { if (btn) btn.disabled = false; });
+			};
+
+			window.pwToggleUnlockStrip = function() {
+				var strip = document.getElementById("pw_unlock_strip");
+				if (!strip) return;
+				if (strip.style.display !== "none") {
+					strip.style.display = "none";
+					return;
+				}
+				strip.style.display = "flex";
+				window.pwRunUnlockProbe(false);
+			};
+
+			window.pwRunUnlockProbe = function(force) {
+				if (unlockBusy) return;
+				var box = document.getElementById("pw_unlock_items");
+				var rbtn = document.getElementById("pw_unlock_refresh_btn");
+				if (!box) return;
+				if (!window._pwGlobalEnabled) {
+					box.innerHTML = '<span style="opacity:0.78;"><%:PassWall is currently stopped. Start the service first to test unlock status.%></span>';
+					return;
+				}
+				unlockBusy = true;
+				if (rbtn) rbtn.disabled = true;
+				box.innerHTML = '<span style="opacity:0.78;">🎬 <%:Probing streaming & AI regional unlock status...%></span>';
+				XHR.get(UNLOCK_PROBE_URL, force ? { force: "1" } : null, function(x, res) {
+					unlockBusy = false;
+					if (rbtn) rbtn.disabled = false;
+					if (!x || x.status !== 200 || !res || !res.ok || !Array.isArray(res.items)) {
+						box.innerHTML = '<span class="pw-text-danger">' + escHtml((res && res.message) || "<%:Unlock check failed%>") + '</span>';
+						return;
+					}
+					var chips = ['<span style="font-weight:700;margin-right:2px;">🎬 <%:Media & AI Unlock%>:</span>'];
+					res.items.forEach(function(it) {
+						var cls = it.state === "yes" ? "pw-pill-green" : (it.state === "partial" ? "pw-pill-amber" : (it.state === "no" ? "pw-pill-red" : "pw-pill-slate"));
+						chips.push('<span class="pw-pill ' + cls + '" style="font-size:11.5px;"><b>' + escHtml(it.name) + '</b> · ' + escHtml(it.label) + '</span>');
+					});
+					box.innerHTML = chips.join(" ");
+				});
+			};
+
+			function renderFaultAlert(alertObj, isStarting) {
+				var box = document.getElementById("pw_fault_alert_box");
+				if (!box) return;
+				if (!alertObj || isStarting || !alertObj.code) {
+					box.style.display = "none";
+					return;
+				}
+				var tEl = document.getElementById("pw_fault_alert_title");
+				var aEl = document.getElementById("pw_fault_alert_advice");
+				if (tEl) tEl.textContent = "[" + alertObj.code + "] " + (alertObj.title || "");
+				if (aEl) aEl.textContent = alertObj.advice || "";
+				box.style.display = "";
+			}
 
 			window._pwGlobalEnabled = <%=init_enabled and "true" or "false"%>;
 
@@ -974,9 +1082,13 @@ end
 
 				var matchedNodes = nodes.filter(function(n) {
 					if (!kw) return true;
-					return (n.remark || "").toLowerCase().indexOf(kw) !== -1
-						|| (n.group || "").toLowerCase().indexOf(kw) !== -1
-						|| (n.protocol || "").toLowerCase().indexOf(kw) !== -1;
+					var regExtra = (typeof window.pwDetectRegionAliases === "function") ? window.pwDetectRegionAliases(n.full_remark || n.remark || "") : "";
+					var hay = ((n.remark || "") + " " + (n.full_remark || "") + " " + regExtra + " " + (n.group || "") + " " + (n.protocol || "")).toLowerCase();
+					var toks = kw.split(/\s+/);
+					for (var ti = 0; ti < toks.length; ti++) {
+						if (toks[ti] && hay.indexOf(toks[ti]) === -1) return false;
+					}
+					return true;
 				});
 
 				html += '<div class="pw-ls-node-grid">';
@@ -988,10 +1100,15 @@ end
 				}
 				matchedNodes.forEach(function(n) {
 					var isAct = (n.id === activeTarget);
+					var effRtt = n.rtt || 0;
+					if (!effRtt && window.pwLookupCachedNodeMeta) {
+						var cm = window.pwLookupCachedNodeMeta(n.id);
+						if (cm && cm.ms > 0) effRtt = cm.ms;
+					}
 					var rttHtml = "";
-					if (n.rtt > 0) {
-						var rCls = n.rtt < 180 ? "is-fast" : (n.rtt < 450 ? "is-mid" : "");
-						rttHtml = '<span class="pw-ls-rtt ' + rCls + '">' + n.rtt + 'ms</span>';
+					if (effRtt > 0) {
+						var rCls = effRtt < 180 ? "is-fast" : (effRtt < 450 ? "is-mid" : "");
+						rttHtml = '<span class="pw-ls-rtt ' + rCls + '">' + effRtt + 'ms</span>';
 					}
 					var subTxt = (n.group ? (n.group + " · ") : "") + (n.protocol || n.type || "").toUpperCase();
 					html += '<button type="button" class="pw-bare-btn pw-ls-tile' + (isAct ? ' is-active' : '') + '" title="' + escHtml(n.full_remark || n.remark) + '" data-scope="' + escHtml(nodeScope) + '" data-nid="' + escHtml(n.id) + '" onclick="pwApplyLiveSwitch(this.getAttribute(\'data-scope\'), this.getAttribute(\'data-nid\'), \'\')">'
@@ -1112,10 +1229,14 @@ end
 						window.pwLoadLiveSwitch(false);
 						scheduleIpRefresh(res.mode === "hot" ? 650 : 2200);
 						scheduleLazyProbes(res.mode === "hot" ? 850 : 2500);
+						var ulStrip = document.getElementById("pw_unlock_strip");
+						if (ulStrip && ulStrip.style.display !== "none") {
+							setTimeout(function() { window.pwRunUnlockProbe(true); }, res.mode === "hot" ? 900 : 2600);
+						}
 					})
 					.catch(function() {
 						lsBusy = false;
-						alert("<%:Network Error%>");
+						if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
 					});
 			};
 
@@ -1344,7 +1465,11 @@ end
 				var tcpOn = !!data.tcp_status;
 				var udpOn = !!data.udp_status;
 				var dnsOn = !!data.dns_mode_status;
-				var starting = globalOn && !tcpOn && !udpOn && !dnsOn;
+				if (globalOn && tcpOn && dnsOn) {
+					window._pwReloadGraceUntil = 0;
+				}
+				var inReloadGrace = Date.now() < (window._pwReloadGraceUntil || 0);
+				var starting = (globalOn && !tcpOn && !udpOn && !dnsOn) || (globalOn && inReloadGrace && (!tcpOn || !dnsOn));
 				var wasStarting = svcStarting;
 				svcStarting = starting;
 				if (starting && lazyStartingDeadline === 0) {
@@ -1365,6 +1490,7 @@ end
 				setDaemonBadge("status_tcp", "TCP", tcpOn, globalOn, starting);
 				setDaemonBadge("status_udp", "UDP", udpOn, globalOn, starting);
 				setDaemonBadge("status_dns", "DNS", dnsOn, globalOn, starting);
+				renderFaultAlert(data.fault_alert, starting);
 
 				var routeTxt = document.getElementById("pw_active_route_txt");
 				if (routeTxt) {
@@ -1489,12 +1615,68 @@ end
 				window.pwRefreshIp(true);
 			};
 
+			window.pwMarkServiceReloading = function(sec) {
+				window._pwReloadGraceUntil = Date.now() + ((sec || 6) * 1000);
+				if (window._pwGlobalEnabled) {
+					setDaemonBadge("status_tcp", "TCP", false, true, true);
+					setDaemonBadge("status_udp", "UDP", false, true, true);
+					setDaemonBadge("status_dns", "DNS", false, true, true);
+				}
+			};
+
+			var qsPreviewTimer = null;
+			var qsUnwrappedUrl = "";
+			window.pwLoadQuickStartFile = function(file) {
+				if (!file) return;
+				var reader = new FileReader();
+				reader.onload = function(ev) {
+					var ta = document.getElementById("pw_qs_input");
+					if (ta) {
+						ta.value = String(ev.target.result || "");
+						window.pwScheduleQsPreview();
+					}
+				};
+				reader.readAsText(file);
+			};
+
+			window.pwScheduleQsPreview = function() {
+				if (qsPreviewTimer) clearTimeout(qsPreviewTimer);
+				qsPreviewTimer = setTimeout(function() {
+					var ta = document.getElementById("pw_qs_input");
+					var bar = document.getElementById("pw_qs_preview_bar");
+					if (!ta || !bar) return;
+					var txt = ta.value.trim();
+					qsUnwrappedUrl = "";
+					if (!txt) { bar.style.display = "none"; return; }
+					var fd = new FormData();
+					fd.append("mode", "preview");
+					fd.append("content", txt);
+					fetch('<%=api.url("smart_import")%>', { method: "POST", body: fd })
+						.then(function(r) { return r.json(); })
+						.then(function(res) {
+							bar.style.display = "block";
+							if (res && res.ok && res.kind === "subscription") {
+								qsUnwrappedUrl = res.url || "";
+								bar.innerHTML = '<span class="pw-pill pw-pill-blue">📡 <%:Detected Subscription URL%>' + (res.unwrapped ? ' (<%:Protocol Unwrapped%>)' : '') + '</span> <code style="font-size:11.5px;word-break:break-all;">' + escHtml(res.url) + '</code>';
+								var gInp = document.getElementById("pw_qs_group");
+								if (gInp && !gInp.value && res.name) gInp.value = res.name;
+							} else if (res && res.ok && res.kind === "nodes") {
+								var ex = (res.provider_count > 0) ? (' + ' + res.provider_count + ' proxy-providers') : '';
+								bar.innerHTML = '<span class="pw-pill pw-pill-green">🧩 ' + escHtml(res.format || "Nodes") + ' · ' + (res.count || 0) + ' <%:nodes%>' + escHtml(ex) + '</span>';
+							} else {
+								bar.innerHTML = '<span class="pw-pill pw-pill-amber">' + escHtml((res && res.message) || "<%:Unrecognized format%>") + '</span>';
+							}
+						}).catch(function() {});
+				}, 220);
+			};
+
 			window.pwQuickToggle = function() {
 				var btn = document.getElementById("pw_quick_toggle_btn");
 				if (!btn || btn.disabled) return;
 				var act = window._pwGlobalEnabled ? "stop" : "start";
 				btn.disabled = true;
 				btn.value = "<%:Processing, please wait…%>";
+				if (act === "start") window.pwMarkServiceReloading(7);
 				XHR.get('<%=api.url("quick_toggle")%>', { act: act }, function(x, res) {
 					btn.disabled = false;
 					if (x && x.status == 200 && res && res.code == 1) {
@@ -1508,12 +1690,14 @@ end
 						setDaemonBadge("status_tcp", "TCP", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
 						setDaemonBadge("status_udp", "UDP", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
 						setDaemonBadge("status_dns", "DNS", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
+						if (window.pwToast) window.pwToast(window._pwGlobalEnabled ? "<%:PassWall starting in background…%>" : "<%:PassWall paused.%>", "ok");
 						scheduleIpRefresh(2200);
 						scheduleLazyProbes(2500);
 					} else {
+						window._pwReloadGraceUntil = 0;
 						btn.value = window._pwGlobalEnabled ? "<%:Pause Service%>" : "<%:Start Now%>";
 						var errMsg = (res && res.data && res.data.message) ? res.data.message : "<%:Error%>";
-						alert(errMsg);
+						if (window.pwToast) window.pwToast(errMsg, "err"); else alert(errMsg);
 						if (act === "start") window.pwOpenQuickSetup();
 					}
 				});
@@ -1524,7 +1708,9 @@ end
 				var orig = btn.value;
 				btn.disabled = true;
 				btn.value = "<%:Processing, please wait…%>";
+				window.pwMarkServiceReloading(7);
 				XHR.get('<%=api.url("quick_toggle")%>', { act: "restart" }, function() {
+					if (window.pwToast) window.pwToast("<%:Reloading PassWall core smoothly…%>", "info");
 					scheduleIpRefresh(2500);
 					scheduleLazyProbes(2800);
 					setTimeout(function() {
@@ -1537,6 +1723,7 @@ end
 			window.pwSubmitQuickSetup = function(btn) {
 				var ta = document.getElementById("pw_qs_input");
 				var raw = ta ? ta.value.replace(/\r\n|\r/g, "\n").trim() : "";
+				if (qsUnwrappedUrl && !raw.includes("\n")) raw = qsUnwrappedUrl;
 				if (!raw) {
 					if (ta) ta.focus();
 					return;
@@ -1565,7 +1752,7 @@ end
 							if (!res || res.code !== 1) {
 								btn.disabled = false;
 								btn.value = origTxt;
-								alert((res && res.data && res.data.message) ? res.data.message : "<%:Error%>");
+								var em = (res && res.data && res.data.message) ? res.data.message : "<%:Error%>"; if (window.pwToast) window.pwToast(em, "err"); else alert(em);
 								return;
 							}
 							idx++;
@@ -1590,7 +1777,7 @@ end
 						.catch(function() {
 							btn.disabled = false;
 							btn.value = origTxt;
-							alert("<%:Network Error%>");
+							if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
 						});
 				}
 				sendChunk();
