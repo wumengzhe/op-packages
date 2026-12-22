@@ -5181,3 +5181,48 @@ msgstr "留空则全自动协商现代 Clash.Meta / Mihomo 并在受阻时自动
 
 msgid "Leave blank to use BBR anti-loss congestion control by default (recommended for evening ISP UDP QoS); fill a value only to force Brutal fixed-rate sending."
 msgstr "留空默认启用 BBR 抗丢包拥塞控制（国内晚高峰抗运营商 UDP 限速推荐）；填写数值将强制切换为 Brutal 定速发包。"
+
+msgid "CAPTCHA"
+msgstr "人机验证"
+
+msgid "CN GeoIP"
+msgstr "送中IP"
+
+msgid "Shared exit IP triggered Google human verification; signed-in browser sessions are usually unaffected."
+msgstr "当前共享节点触发 Google 人机验证，浏览器已登录账号会话通常不受影响。"
+
+msgid "Exit IP is tagged as Mainland China in Google GeoIP: Gemini works when signed into a supported-region Google Account, while anonymous access is restricted."
+msgstr "节点 IP 被 Google 位置库标记为中国大陆（送中 IP）：浏览器登录非大陆归属地的 Google 账号仍可正常使用 Gemini，仅未登录访问或定位服务受限。"
+
+msgid "Check Netflix, Disney+, YouTube, ChatGPT, Claude, Gemini & TikTok unlock status"
+msgstr "按需探测当前节点对 Netflix、Disney+、YouTube、ChatGPT、Claude、Gemini 与 TikTok 的地区解锁状态及响应延迟"
+
+msgid "Domestic Direct (Kernel Fast-Path)"
+msgstr "国内直连 (内核加速)"
+
+msgid "Kernel Direct Bypass"
+msgstr "内核直连放行"
+
+msgid "Includes kernel fast-path direct flows"
+msgstr "已融合内核直连加速流"
+
+msgid "Proxy Traffic by Channel"
+msgstr "代理分流通道统计"
+
+msgid "Session Proxy Traffic"
+msgstr "本次会话代理流量"
+
+msgid "Active Proxy Connections"
+msgstr "活跃代理连接"
+
+msgid "No active proxy connections matched."
+msgstr "当前无匹配的活跃代理连接。"
+
+msgid "Live proxy connection inspection requires Sing-Box with Clash API enabled."
+msgstr "实时代理连接明细需主核心为启用 Clash API 的 Sing-Box；当前可使用「分流诊断」检测具体域名去向。"
+
+msgid "Applying configuration changes… %ds"
+msgstr "正在应用配置更改… %d 秒"
+
+msgid "minversion"
+msgstr "最低 TLS 版本"

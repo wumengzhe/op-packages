@@ -973,17 +973,13 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				if (ev.key === "Escape") window.pwCloseShuntDrawer();
 			});
 
-			try {
-				const qp = new URLSearchParams(window.location.search || "");
-				if (qp.get("tab") === "params" && window.pwOpenShuntParamsTab) {
-					setTimeout(window.pwOpenShuntParamsTab, 60);
-				}
-			} catch (e) {}
+			/* ?tab=rules|params is coordinated centrally by workspace_tabs.htm & cbi/footer.htm */
 
 			shunt.tab();
 			refreshAllSimple();
 
 			document.addEventListener("luci-loaded", function() {
+				shunt.tab();
 				refreshAllSimple();
 			});
 

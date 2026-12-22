@@ -2948,6 +2948,13 @@ try_hot_reload)
 socks_node_switch)
 	socks_node_switch "$@"
 	;;
+start_crontab)
+	ENABLED=$(config_n_get @global[0] enabled 0)
+	SOCKS_ENABLED=$(config_n_get @global[0] socks_enabled 0)
+	ENABLED_ACLS=$(config_n_get @global[0] acl_enable 0)
+	ENABLED_DEFAULT_ACL=$(get_cache_var "ENABLED_DEFAULT_ACL")
+	start_crontab "$@"
+	;;
 start)
 	start "$@"
 	;;

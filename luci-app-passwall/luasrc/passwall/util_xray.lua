@@ -90,7 +90,8 @@ end
 
 local function _gen_outbound_impl(flag, node, tag, proxy_table)
 	local result = nil
-	if node then
+	if type(node) == "table" then
+		node = api.clone(node)
 		local node_id = node[".name"]
 		if tag == nil then
 			tag = node_id
@@ -182,19 +183,24 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			end
 		end
 
-		if node.protocol == "wireguard" and node.wireguard_reserved then
-			local bytes = {}
-			if not node.wireguard_reserved:match("[^%d,]+") then
-				node.wireguard_reserved:gsub("%d+", function(b)
-					bytes[#bytes + 1] = tonumber(b)
-				end)
-			else
-				local result = api.base64Decode(node.wireguard_reserved)
-				for i = 1, #result do
-					bytes[i] = result:byte(i)
+		local wg_reserved = nil
+		if node.protocol == "wireguard" then
+			if type(node.wireguard_reserved) == "table" then
+				wg_reserved = #node.wireguard_reserved > 0 and node.wireguard_reserved or nil
+			elseif type(node.wireguard_reserved) == "string" and node.wireguard_reserved ~= "" then
+				local bytes = {}
+				if not node.wireguard_reserved:match("[^%d,]+") then
+					node.wireguard_reserved:gsub("%d+", function(b)
+						bytes[#bytes + 1] = tonumber(b)
+					end)
+				else
+					local decoded = api.base64Decode(node.wireguard_reserved) or ""
+					for i = 1, #decoded do
+						bytes[i] = decoded:byte(i)
+					end
 				end
+				wg_reserved = #bytes > 0 and bytes or nil
 			end
-			node.wireguard_reserved = #bytes > 0 and bytes or nil
 		end
 
 		if node.protocol == "hysteria2" then
@@ -217,6 +223,8 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 		end
 
 		node.address = (node.address or ""):lower()
+		local node_domains, download_sockopt = {}
+		if api.datatypes.hostname(node.address) and not api.is_ip(node.address) then table.insert(node_domains, node.address) end
 
 		result = {
 			_id = node_id,
@@ -346,15 +354,21 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 						if node.xhttp_extra then
 							local ok, parsed = pcall(jsonc.parse, api.base64Decode(node.xhttp_extra))
 							if ok and type(parsed) == "table" then
-								extra = parsed.extra or parsed
+								extra = parsed.extra or parsed.Extra or parsed
 							end
 						end
-						-- 下载通道不继承上行 sockopt，补齐域名解析策略和防回环标记。
-						if type(extra.downloadSettings) == "table" then
-							local sockopt = extra.downloadSettings.sockopt or {}
-							sockopt.domainStrategy = sockopt.domainStrategy or node.domain_strategy or "UseIP"
-							sockopt.mark = sockopt.mark or 255
-							extra.downloadSettings.sockopt = sockopt
+						local download = extra.downloadSettings or extra.DownloadSettings
+						if type(download) == "table" then
+							local sockopt = download.sockopt or download.Sockopt or {}
+							if not download.Sockopt then download.sockopt = sockopt end
+							if not (sockopt.mark or sockopt.Mark) then sockopt.mark = 255 end
+							local strategy = sockopt.domainStrategy or sockopt.DomainStrategy
+							local address = download.address or download.Address
+							if type(address) == "string" and api.datatypes.hostname(address) and not api.is_ip(address)
+								and (not strategy or (strategy ~= "" and strategy:lower() ~= "asis")) then
+								table.insert(node_domains, address:lower())
+								if not strategy then download_sockopt = sockopt end
+							end
 						end
 						-- 处理 User-Agent
 						if node.user_agent and node.user_agent ~= "" then
@@ -538,7 +552,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					}
 				} or nil,
 				mtu = (node.protocol == "wireguard" and node.wireguard_mtu) and tonumber(node.wireguard_mtu) or nil,
-				reserved = (node.protocol == "wireguard" and node.wireguard_reserved) and node.wireguard_reserved or nil,
+				reserved = wg_reserved,
 				version = (node.protocol == "hysteria") and 2 or nil,
 				level = 0,
 				multiplex = (node.mux == "1" and (node.protocol == "vless" or node.protocol == "vmess") and api.compare_versions(xray_version, ">", "26.11.9")) and {
@@ -581,13 +595,8 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			end
 		end
 
-		local node_domains = {}
-		for _, address in ipairs({node.address, node.transport == "xhttp" and node.download_address or nil}) do
-			address = address:lower()
-			if api.datatypes.hostname(address) then table.insert(node_domains, address) end
-		end
-		if #node_domains > 0 and node.domain_resolver and (node.domain_resolver_dns or node.domain_resolver_dns_https) then
-			local dns_proto = node.domain_resolver
+		local dns_proto = node.domain_resolver
+		if #node_domains > 0 and dns_proto and dns_proto ~= "" and (node.domain_resolver_dns or node.domain_resolver_dns_https) then
 			local config_address
 			local config_port
 			if dns_proto == "https" then
@@ -610,6 +619,15 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				config_address = server_address
 				if dns_proto == "tcp" then
 					config_address = dns_proto .. "://" .. server_address .. ":" .. config_port
+				end
+			end
+			if not config_address or config_address == "" then return result end
+			-- 仅自定义节点 DNS 时，让未指定解析策略的下载通道跟随上行。
+			if download_sockopt then
+				local upload = result.streamSettings.sockopt
+				download_sockopt.domainStrategy = upload.domainStrategy ~= "" and upload.domainStrategy or "UseIP"
+				if upload.happyEyeballs and not (download_sockopt.happyEyeballs or download_sockopt.HappyEyeballs) then
+					download_sockopt.happyEyeballs = api.clone(upload.happyEyeballs)
 				end
 			end
 			local dns_key = dns_proto .. "|" .. config_address .. "|" .. tostring(config_port)
@@ -1249,7 +1267,7 @@ function gen_config(var)
 				}
 			end
 			if section[".type"] == "nodes" then
-				return section
+				return api.clone(section)
 			end
 			return nil
 		end

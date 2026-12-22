@@ -2746,7 +2746,7 @@ function is_node_type_available(ntype)
 	return false
 end
 
-function get_first_normal_node(exclude_id)
+function get_first_normal_node(exclude_id, prefer_groups)
 	local exclude_id_lookup = {}
 	if type(exclude_id) == "table" then
 		for _, v in ipairs(exclude_id) do
@@ -2756,32 +2756,42 @@ function get_first_normal_node(exclude_id)
 		exclude_id_lookup[exclude_id] = true
 	end
 	local avail_cache = {}
-	local fallback = nil
-	local high_mult_fallback = nil
-	for _, e in ipairs(get_valid_nodes()) do
-		if e.node_type == "normal" and not exclude_id_lookup[e[".name"]] then
-			local t = e.type or ""
-			if avail_cache[t] == nil then
-				avail_cache[t] = is_node_type_available(t)
-			end
-			if avail_cache[t] then
-				if not fallback then
-					fallback = e
+	local valid_nodes = get_valid_nodes()
+	local function pick_from(only_preferred)
+		local fallback = nil
+		local high_mult_fallback = nil
+		for _, e in ipairs(valid_nodes) do
+			if e.node_type == "normal" and not exclude_id_lookup[e[".name"]]
+				and (not only_preferred or (e.group and prefer_groups[e.group:lower()])) then
+				local t = e.type or ""
+				if avail_cache[t] == nil then
+					avail_cache[t] = is_node_type_available(t)
 				end
-				local addr = trim(e.address or "")
-				local rmk = e.remarks or ""
-				if addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1" and not is_failover_info_node(rmk) then
-					if not is_high_multiplier_node(rmk) then
-						return e
-					elseif not high_mult_fallback then
-						high_mult_fallback = e
+				if avail_cache[t] then
+					if not fallback then
+						fallback = e
+					end
+					local addr = trim(e.address or "")
+					local rmk = e.remarks or ""
+					if addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1" and not is_failover_info_node(rmk) then
+						if not is_high_multiplier_node(rmk) then
+							return e
+						elseif not high_mult_fallback then
+							high_mult_fallback = e
+						end
 					end
 				end
 			end
 		end
+		return high_mult_fallback or fallback
 	end
-	return high_mult_fallback or fallback
+	if type(prefer_groups) == "table" and next(prefer_groups) then
+		local hit = pick_from(true)
+		if hit then return hit end
+	end
+	return pick_from(false)
 end
+
 
 function resolve_failover_main_node()
 	local gnode = uci_get_c("@global[0]", "node")
@@ -4291,6 +4301,24 @@ function save_hot_reload_snapshot()
 	st.flush_set = nil
 	fs.mkdirr(TMP_PATH)
 	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(st))
+	return true
+end
+
+function sync_hot_reload_snapshot_target(scope, target, rule_id)
+	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
+	local snap = jsonc.parse(fs.readfile(HOT_RELOAD_SNAP_FILE) or "")
+	if type(snap) ~= "table" or not snap.topology_hash then return false end
+	if scope == "global" then
+		snap.global_node = tostring(target or "")
+	elseif scope == "shunt_default" then
+		snap.shunt_default = tostring(target or "")
+	elseif scope == "shunt_rule" and rule_id and rule_id ~= "" then
+		if type(snap.shunt_rules) ~= "table" then snap.shunt_rules = {} end
+		snap.shunt_rules[tostring(rule_id)] = tostring(target or "_default")
+	else
+		return false
+	end
+	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(snap))
 	return true
 end
 

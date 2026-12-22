@@ -1598,7 +1598,11 @@ tr.pw-row-hidden {
 								doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
 								warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 								onClose: function(done) {
-									if (done) location.reload();
+									if (done) {
+										if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+										if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace();
+										else location.reload();
+									}
 								}
 							});
 						} else {
@@ -2097,7 +2101,7 @@ tr.pw-row-hidden {
 
 				tab_ul_li_html +=
 					'<li group_name="' + escape_html(group) + '" id="tab.<%=appname%>.nodes.' + escape_html(group) + '" class="cbi-tab">' +
-						'<a onclick="this.blur(); return cbi_t_switch(\'<%=appname%>.nodes\', \'' + escape_html(group) + '\')" href="<%=REQUEST_URI%>?tab.<%=appname%>.nodes=' + encodeURIComponent(group) + '"><span>' + escape_html(group_name) + '</span><span class="pw-nm-badge">' + group_nodes[group].length + '</span></a>' +
+						'<a onclick="this.blur(); return cbi_t_switch(\'<%=appname%>.nodes\', this.parentElement.getAttribute(\'group_name\'))" href="<%=REQUEST_URI%>?tab.<%=appname%>.nodes=' + encodeURIComponent(group) + '"><span>' + escape_html(group_name) + '</span><span class="pw-nm-badge">' + group_nodes[group].length + '</span></a>' +
 					'</li>'
 				tab_content_html +=
 					'<div class="cbi-tabcontainer" id="container.<%=appname%>.nodes.' + escape_html(group) + '" style="display: none;">' +
@@ -2532,13 +2536,25 @@ tr.pw-row-hidden {
 				if (cid === nid) return;
 				var cn = window._pwNodeByIdMap[cid];
 				if (!cn || String(cn.protocol || "").indexOf("_") === 0) return;
-				if (String(cn.type || "") !== coreType) return;
+				if (String(cn.type || "") !== coreType && cid !== curHop) return;
 				var gLbl = (cn.group && cn.group !== "") ? ("[" + cn.group + "] ") : "";
 				var selAttr = (cid === curHop) ? ' selected="selected"' : '';
 				opts.push('<option value="' + escape_html(cid) + '"' + selAttr + '>' + escape_html(gLbl + (cn.remarks || cid)) + '</option>');
 			});
 			hopSel.innerHTML = opts.join("");
-			document.getElementById("pw_nqd_chain_mode").value = (obj.chain_proxy === "1" || obj.chain_proxy === "2") ? obj.chain_proxy : "";
+			var cmSel = document.getElementById("pw_nqd_chain_mode");
+			var opt3 = cmSel.querySelector('option[value="3"]');
+			if (obj.chain_proxy === "3") {
+				if (!opt3) {
+					opt3 = document.createElement("option");
+					opt3.value = "3";
+					cmSel.appendChild(opt3);
+				}
+				opt3.textContent = "<%:Outbound Interface%>" + (obj.outbound_iface ? (" (" + obj.outbound_iface + ")") : "");
+			} else if (opt3) {
+				opt3.remove();
+			}
+			cmSel.value = (obj.chain_proxy === "1" || obj.chain_proxy === "2" || obj.chain_proxy === "3") ? obj.chain_proxy : "";
 			window.pwSyncNqdChainMode();
 		} else {
 			chainWrap.style.display = "none";

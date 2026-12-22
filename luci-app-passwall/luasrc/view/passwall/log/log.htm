@@ -7,8 +7,9 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
-<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css" />
-<script src="<%=resource%>/view/<%=api.appname%>/pw-native.js"></script>
+<% local _pw_ver = pcdata(api.get_version()) -%>
+<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css?v=<%=_pw_ver%>" />
+<script src="<%=resource%>/view/<%=api.appname%>/pw-native.js?v=<%=_pw_ver%>"></script>
 <style>
 	.pw-log-tabmenu {
 		flex-wrap: wrap !important;
@@ -233,28 +234,20 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			<div id="pw_conns_panel" style="display:block;">
 				<div id="pw_conn_route_bar" style="display:none;margin-bottom:10px;padding:10px 13px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.05));">
 					<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;margin-bottom:6px;font-size:12.5px;">
-						<div style="display:inline-flex;align-items:baseline;gap:7px;">
-							<span style="font-weight:800;font-size:16px;font-variant-numeric:tabular-nums;" id="pw_route_pct_txt">0%</span>
-							<span style="font-size:12px;opacity:0.75;"><%:Via Proxy%></span>
-							<span id="pw_route_kb_note" style="font-size:11px;opacity:0.62;display:none;">(<%:Core connections · excludes kernel fast-path%>)</span>
-						</div>
-						<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:14px;font-size:12px;font-variant-numeric:tabular-nums;">
-							<span><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pw-probed-accent,#3b82f6);margin-right:5px;"></i><%:Proxy%> <b id="pw_route_proxy_bytes">0 B</b></span>
-							<span><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#16a34a;margin-right:5px;"></i><%:Direct%> <b id="pw_route_direct_bytes">0 B</b></span>
+						<div style="font-weight:700;"><%:Proxy Traffic by Channel%></div>
+						<div style="font-size:12px;font-variant-numeric:tabular-nums;">
+							<span style="opacity:0.76;"><%:Session Proxy Traffic%>:</span> <b id="pw_route_proxy_bytes">0 B</b>
 						</div>
 					</div>
-					<div style="width:100%;height:7px;border-radius:99px;background:rgba(127,127,127,0.18);overflow:hidden;display:flex;">
-						<div id="pw_route_bar_proxy" style="width:0%;height:100%;background:var(--pw-probed-accent,#3b82f6);transition:width 0.3s ease;"></div>
-						<div id="pw_route_bar_direct" style="width:0%;height:100%;background:#16a34a;transition:width 0.3s ease;"></div>
-					</div>
+					<div id="pw_route_seg_bar" style="width:100%;height:7px;border-radius:99px;background:rgba(127,127,127,0.18);overflow:hidden;display:flex;"></div>
 					<div id="pw_route_top_steps" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;"></div>
 				</div>
 				<div class="pw-log-toolbar" style="margin-bottom:10px;">
 					<div class="pw-log-toolbar-left">
-						<span class="pw-pill pw-pill-blue" id="pw_conn_cnt_pill"><%:Active Connections%>: 0</span>
+						<span class="pw-pill pw-pill-blue" id="pw_conn_cnt_pill"><%:Active Proxy Connections%>: 0</span>
 						<span class="pw-pill pw-pill-green" id="pw_conn_dl_pill">↓ 0 B</span>
 						<span class="pw-pill pw-pill-slate" id="pw_conn_ul_pill">↑ 0 B</span>
-						<input id="pw_conn_filter_inp" class="cbi-input-text" style="width:210px !important;" type="search" placeholder="<%:Filter device / domain / rule...%>" oninput="pwRenderConnections()" autocomplete="off" />
+						<input id="pw_conn_filter_inp" class="cbi-input-text" style="width:220px !important;" type="search" placeholder="<%:Filter device / domain / rule...%>" oninput="pwRenderConnections()" autocomplete="off" />
 						<span class="pw-pill pw-pill-green" id="pw_conn_pin_toast" style="display:none;"></span>
 					</div>
 					<div class="pw-log-toolbar-right">
@@ -263,7 +256,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 					</div>
 				</div>
 				<div style="overflow-x:auto;">
-					<table class="table cbi-section-table" style="width:100%;font-size:12.5px;">
+					<table id="pw_conn_table" class="table cbi-section-table" style="width:100%;font-size:12.5px;">
 						<thead>
 							<tr class="tr table-titles cbi-section-table-titles">
 								<th class="th cbi-section-table-cell" style="text-align:left;"><%:Source Device%></th>
@@ -368,9 +361,10 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 
 	var pwConnSeenMap = {};
 	var pwConnClosedSteps = {};
-	var pwConnClosedShare = { proxy: 0, direct: 0 };
+	var pwConnClosedProxyBytes = 0;
+	var PW_SEG_COLORS = ["var(--pw-probed-accent,#3b82f6)", "#6366f1", "#0ea5e9", "#8b5cf6", "#64748b"];
 
-	function pwUpdateSessionRouteBreakdown(conns, backend, kbActive) {
+	function pwUpdateSessionRouteBreakdown(conns, backend) {
 		var bar = document.getElementById("pw_conn_route_bar");
 		if (!bar) return;
 		if (backend !== "clash_api") {
@@ -383,12 +377,11 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			if (!c.id) continue;
 			nowIds[c.id] = true;
 			var sl = c.step_label || c.rule || "Final";
-			var out = c.outbound || (c.is_direct ? "<%:Direct Connection%>" : "-");
+			var out = c.outbound || "-";
 			pwConnSeenMap[c.id] = {
 				key: sl + "\u0001" + out,
 				step: sl,
 				exit: out,
-				direct: !!c.is_direct,
 				bytes: (Number(c.upload) || 0) + (Number(c.download) || 0)
 			};
 		}
@@ -397,10 +390,9 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			if (!nowIds[oldId]) {
 				var st = pwConnSeenMap[oldId];
 				if (st.bytes > 0) {
-					if (st.direct) pwConnClosedShare.direct += st.bytes;
-					else pwConnClosedShare.proxy += st.bytes;
+					pwConnClosedProxyBytes += st.bytes;
 					if (!pwConnClosedSteps[st.key]) {
-						pwConnClosedSteps[st.key] = { step: st.step, exit: st.exit, direct: st.direct, bytes: 0 };
+						pwConnClosedSteps[st.key] = { step: st.step, exit: st.exit, bytes: 0 };
 					}
 					pwConnClosedSteps[st.key].bytes += st.bytes;
 				}
@@ -408,52 +400,60 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			}
 		}
 
-		var proxyB = pwConnClosedShare.proxy;
-		var directB = pwConnClosedShare.direct;
+		var proxyB = pwConnClosedProxyBytes;
 		var merged = {};
 		for (var ck in pwConnClosedSteps) {
 			if (Object.prototype.hasOwnProperty.call(pwConnClosedSteps, ck)) {
 				var cs = pwConnClosedSteps[ck];
-				merged[ck] = { step: cs.step, exit: cs.exit, direct: cs.direct, bytes: cs.bytes };
+				merged[ck] = { step: cs.step, exit: cs.exit, bytes: cs.bytes };
 			}
 		}
 		for (var aid in pwConnSeenMap) {
 			if (Object.prototype.hasOwnProperty.call(pwConnSeenMap, aid)) {
 				var as = pwConnSeenMap[aid];
-				if (as.direct) directB += as.bytes;
-				else proxyB += as.bytes;
-				if (!merged[as.key]) merged[as.key] = { step: as.step, exit: as.exit, direct: as.direct, bytes: 0 };
+				proxyB += as.bytes;
+				if (!merged[as.key]) merged[as.key] = { step: as.step, exit: as.exit, bytes: 0 };
 				merged[as.key].bytes += as.bytes;
 			}
 		}
 
-		var totalB = proxyB + directB;
 		bar.style.display = "block";
-		var kbEl = document.getElementById("pw_route_kb_note");
-		if (kbEl) kbEl.style.display = kbActive ? "inline" : "none";
-		var pct = totalB > 0 ? Math.round((proxyB / totalB) * 100) : 0;
-		var pctEl = document.getElementById("pw_route_pct_txt");
 		var pbEl = document.getElementById("pw_route_proxy_bytes");
-		var dbEl = document.getElementById("pw_route_direct_bytes");
-		var pBar = document.getElementById("pw_route_bar_proxy");
-		var dBar = document.getElementById("pw_route_bar_direct");
-		if (pctEl) pctEl.textContent = totalB > 0 ? (pct + "%") : "—";
 		if (pbEl) pbEl.textContent = pwFmtBytes(proxyB);
-		if (dbEl) dbEl.textContent = pwFmtBytes(directB);
-		if (pBar) pBar.style.width = (totalB > 0 ? pct : 0) + "%";
-		if (dBar) dBar.style.width = (totalB > 0 ? (100 - pct) : 0) + "%";
 
 		var topArr = Object.keys(merged).map(function(k) { return merged[k]; }).filter(function(x) { return x.bytes > 0; });
 		topArr.sort(function(a, b) { return b.bytes - a.bytes; });
+
+		var segBar = document.getElementById("pw_route_seg_bar");
+		if (segBar) {
+			if (!topArr.length || proxyB <= 0) {
+				segBar.innerHTML = "";
+			} else {
+				var shown = topArr.slice(0, 4);
+				var shownSum = 0;
+				var segs = shown.map(function(x, idx) {
+					shownSum += x.bytes;
+					var w = Math.max(1.5, (x.bytes / proxyB) * 100);
+					return '<div style="width:' + w.toFixed(2) + '%;height:100%;background:' + PW_SEG_COLORS[idx % PW_SEG_COLORS.length] + ';transition:width 0.3s ease;" title="' + pwEsc(x.step + ' → ' + x.exit + ': ' + pwFmtBytes(x.bytes)) + '"></div>';
+				});
+				if (proxyB > shownSum) {
+					var remW = Math.max(0.5, ((proxyB - shownSum) / proxyB) * 100);
+					segs.push('<div style="width:' + remW.toFixed(2) + '%;height:100%;background:' + PW_SEG_COLORS[4] + ';transition:width 0.3s ease;"></div>');
+				}
+				segBar.innerHTML = segs.join("");
+			}
+		}
+
 		var stepsEl = document.getElementById("pw_route_top_steps");
 		if (stepsEl) {
 			if (!topArr.length) {
 				stepsEl.innerHTML = '<span style="opacity:0.68;"><%:Traffic breakdown will populate automatically as connections flow through the core.%></span>';
 			} else {
-				stepsEl.innerHTML = topArr.slice(0, 4).map(function(x) {
-					var cls = x.direct ? "pw-pill-green" : "pw-pill-blue";
-					return '<button type="button" class="pw-bare-btn pw-pill ' + cls + '" style="cursor:pointer;font-size:11.5px;" title="<%:Click to filter connections by this step%>" data-st="' + pwEsc(x.step) + '" onclick="pwFilterByStep(this.getAttribute(\'data-st\'))">'
-						+ pwEsc(x.step) + ' → ' + pwEsc(x.exit) + ' · <b>' + pwFmtBytes(x.bytes) + '</b></button>';
+				stepsEl.innerHTML = topArr.slice(0, 4).map(function(x, idx) {
+					var sharePct = proxyB > 0 ? Math.round((x.bytes / proxyB) * 100) : 0;
+					var dot = '<i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:' + PW_SEG_COLORS[idx % 4] + ';margin-right:5px;"></i>';
+					return '<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="cursor:pointer;font-size:11.5px;" title="<%:Click to filter connections by this step%>" data-st="' + pwEsc(x.step) + '" onclick="pwFilterByStep(this.getAttribute(\'data-st\'))">'
+						+ dot + pwEsc(x.step) + ' → ' + pwEsc(x.exit) + ' · <b>' + pwFmtBytes(x.bytes) + '</b> (' + sharePct + '%)</button>';
 				}).join(" ");
 			}
 		}
@@ -682,9 +682,16 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		});
 	}
 
+	var pwConnBackend = "clash_api";
+
 	function pwRenderConnections() {
 		var tbody = document.getElementById("pw_conn_tbody");
 		if (!tbody) return;
+		if (pwConnBackend === "unavailable") {
+			pwFilteredRows = [];
+			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:18px;opacity:0.75;"><%:Live proxy connection inspection requires Sing-Box with Clash API enabled.%></td></tr>';
+			return;
+		}
 		var kw = (document.getElementById("pw_conn_filter_inp")?.value || "").trim().toLowerCase();
 		var rows = pwConnCache;
 		if (kw) {
@@ -695,7 +702,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		}
 		pwFilteredRows = rows;
 		if (!rows.length) {
-			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:18px;opacity:0.7;"><%:No active connections matched.%></td></tr>';
+			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:18px;opacity:0.7;"><%:No active proxy connections matched.%></td></tr>';
 			return;
 		}
 		var html = "";
@@ -706,7 +713,6 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			if (r.dip && r.dst.indexOf(r.dip) === -1) {
 				dstHtml += '<div style="font-size:11px;opacity:0.68;">' + pwEsc(r.dip) + '</div>';
 			}
-			var outCls = r.is_direct ? "pw-pill-slate" : "pw-pill-blue";
 			var diagTarget = pwExtractCleanHost(r.host || r.dip || r.dst || "");
 			var actBtns = '<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">';
 			if (diagTarget) {
@@ -722,7 +728,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				+ '<td class="td" style="text-align:left;">' + dstHtml + '</td>'
 				+ '<td class="td"><span class="pw-proto-tag">' + pwEsc(r.proto) + '</span></td>'
 				+ '<td class="td" style="text-align:left;font-size:12px;" title="' + pwEsc(r.rule || "") + '">' + (r.step_label && r.step_label !== r.rule ? ('<span class="pw-pill pw-pill-slate" style="font-size:11.5px;">' + pwEsc(r.step_label) + '</span>') : pwEsc(r.rule)) + '</td>'
-				+ '<td class="td" style="text-align:left;"><span class="pw-pill ' + outCls + '">' + pwEsc(r.outbound) + '</span></td>'
+				+ '<td class="td" style="text-align:left;"><span class="pw-pill pw-pill-blue">' + pwEsc(r.outbound) + '</span></td>'
 				+ '<td class="td" style="white-space:nowrap;font-variant-numeric:tabular-nums;">↓ ' + pwFmtBytes(r.download) + ' / ↑ ' + pwFmtBytes(r.upload) + '</td>'
 				+ '<td class="td" style="text-align:right;">' + actBtns + '</td></tr>';
 		}
@@ -735,14 +741,15 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		if (pop && pop.style.display !== "none") return;
 		XHR.get('<%=api.url("connections_data")%>', null, function(x, data) {
 			if (!x || x.status !== 200 || !data || pwCurLogType !== "conns") return;
+			pwConnBackend = data.backend || "clash_api";
 			pwConnCache = Array.isArray(data.connections) ? data.connections : [];
 			pwConnCanClose = !!data.can_close;
-			pwUpdateSessionRouteBreakdown(pwConnCache, data.backend, !!data.kernel_bypass);
+			pwUpdateSessionRouteBreakdown(pwConnCache, pwConnBackend);
 			var cntEl = document.getElementById("pw_conn_cnt_pill");
 			var dlEl = document.getElementById("pw_conn_dl_pill");
 			var ulEl = document.getElementById("pw_conn_ul_pill");
 			var closeAllBtn = document.getElementById("pw_conn_closeall_btn");
-			if (cntEl) cntEl.textContent = "<%:Active Connections%>: " + (data.active_count || 0) + (data.backend === "conntrack" ? " (Conntrack)" : "");
+			if (cntEl) cntEl.textContent = "<%:Active Proxy Connections%>: " + (data.active_count || 0);
 			if (dlEl) dlEl.textContent = "↓ " + pwFmtBytes(data.download_total || 0);
 			if (ulEl) ulEl.textContent = "↑ " + pwFmtBytes(data.upload_total || 0);
 			if (closeAllBtn) closeAllBtn.style.display = pwConnCanClose ? "" : "none";

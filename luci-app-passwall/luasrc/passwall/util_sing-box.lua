@@ -301,7 +301,8 @@ end
 
 local function _gen_outbound_impl(flag, node, tag, proxy_table)
 	local result = nil
-	if node then
+	if type(node) == "table" then
+		node = api.clone(node)
 		local node_id = node[".name"]
 		if tag == nil then
 			tag = node_id
@@ -747,19 +748,22 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 		end
 
 		if node.protocol == "wireguard" then
-			if node.wireguard_reserved then
+			local wg_reserved = nil
+			if type(node.wireguard_reserved) == "table" then
+				wg_reserved = #node.wireguard_reserved > 0 and node.wireguard_reserved or nil
+			elseif type(node.wireguard_reserved) == "string" and node.wireguard_reserved ~= "" then
 				local bytes = {}
 				if not node.wireguard_reserved:match("[^%d,]+") then
 					node.wireguard_reserved:gsub("%d+", function(b)
 						bytes[#bytes + 1] = tonumber(b)
 					end)
 				else
-					local result = api.base64Decode(node.wireguard_reserved)
-					for i = 1, #result do
-						bytes[i] = result:byte(i)
+					local decoded = api.base64Decode(node.wireguard_reserved) or ""
+					for i = 1, #decoded do
+						bytes[i] = decoded:byte(i)
 					end
 				end
-				node.wireguard_reserved = #bytes > 0 and bytes or nil
+				wg_reserved = #bytes > 0 and bytes or nil
 			end
 			protocol_table = {
 				system_interface = nil,
@@ -768,7 +772,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				private_key = node.wireguard_secret_key,
 				peer_public_key = node.wireguard_public_key,
 				pre_shared_key = node.wireguard_preSharedKey,
-				reserved = node.wireguard_reserved,
+				reserved = wg_reserved,
 				mtu = tonumber(node.wireguard_mtu),
 				persistent_keepalive_interval = tonumber(node.wireguard_keepAlive),
 			}
@@ -1792,7 +1796,7 @@ function gen_config(var)
 				}
 			end
 			if section[".type"] == "nodes" then
-				return section
+				return api.clone(section)
 			end
 			return nil
 		end
@@ -2349,6 +2353,25 @@ function gen_config(var)
 						end
 					end
 				end
+			elseif remote_dns_tls and remote_dns_tls ~= "1" then
+				local t_host, t_port, t_ip = parse_dot_doq_spec(remote_dns_tls, tonumber(remote_dns_tcp_port) or 853)
+				remote_server.type = "tls"
+				remote_server.server = t_host
+				remote_server.server_port = t_port
+				bind_encrypted_dns_hostname(t_host, t_ip)
+			elseif remote_dns_quic and remote_dns_quic ~= "1" then
+				local q_host, q_port, q_ip = parse_dot_doq_spec(remote_dns_quic, tonumber(remote_dns_udp_port) or 853)
+				remote_server.type = "quic"
+				remote_server.server = q_host
+				remote_server.server_port = q_port
+				bind_encrypted_dns_hostname(q_host, q_ip)
+			end
+
+			if not remote_server.type or not remote_server.server or remote_server.server == "" then
+				remote_server.type = "https"
+				remote_server.server = api.is_returnhome_mode() and "223.5.5.5" or "1.1.1.1"
+				remote_server.server_port = 443
+				remote_server.path = "/dns-query"
 			end
 
 			if api.is_local_ip(remote_server.server) then  --dns为本地ip，不走代理

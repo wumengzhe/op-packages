@@ -497,7 +497,7 @@ o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") ..
 o.rmempty = false
 o.default = "0"
 if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
-	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
+	o.description = (o.description or "") .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled device rules exist below. Turn on the Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end
@@ -507,7 +507,7 @@ o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Ma
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
 o.rmempty = false
 if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
-	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
+	o.description = (o.description or "") .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end

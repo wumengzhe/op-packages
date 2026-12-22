@@ -349,37 +349,136 @@
 		};
 
 		var initialVals = Object.create(null);
+		var baselineReady = false;
+		function isTrackedField(el) {
+			return !!(el && el.name && (el.name.indexOf('cbid.') === 0 || el.name.indexOf('group.order') === 0));
+		}
 		function trackables() {
 			return form.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."], input[name^="group.order"]');
 		}
-		function valOf(el) {
-			if (el.type === 'checkbox' || el.type === 'radio') return el.checked ? '1' : '0';
-			return String(el.value || '');
-		}
-		setTimeout(function () {
-			trackables().forEach(function (el) {
-				var k = el.id || el.name;
-				if (k && !(k in initialVals)) initialVals[k] = valOf(el);
+		function groupValOfName(name) {
+			var parts = [];
+			trackables().forEach(function (item) {
+				if (item.name !== name) return;
+				if (item.type === 'radio') {
+					if (item.checked) parts.push('R:' + String(item.value || '1'));
+				} else if (item.type === 'checkbox') {
+					parts.push((item.id || '') + '=' + (item.checked ? '1' : '0'));
+				} else {
+					parts.push(String(item.value || ''));
+				}
 			});
-		}, 250);
+			return parts.join('\u001f');
+		}
+		function captureBaseline(onlyMissing) {
+			var seen = Object.create(null);
+			trackables().forEach(function (el) {
+				var k = el.name;
+				if (!k || seen[k]) return;
+				seen[k] = true;
+				if (!onlyMissing || (!(k in initialVals) && !(k in dirtyFields))) {
+					initialVals[k] = groupValOfName(k);
+				}
+			});
+		}
+		function evaluateKeyDirty(k) {
+			if (!k) return;
+			var cur = groupValOfName(k);
+			if (k in initialVals) {
+				if (cur !== initialVals[k]) dirtyFields[k] = true;
+				else delete dirtyFields[k];
+			} else if (cur !== '') {
+				dirtyFields[k] = true;
+			} else {
+				delete dirtyFields[k];
+			}
+		}
+		captureBaseline(false);
+		setTimeout(function () { captureBaseline(true); baselineReady = true; }, 260);
+		document.addEventListener('luci-loaded', function () {
+			captureBaseline(true);
+			baselineReady = true;
+		});
 
 		function onFieldMutate(ev) {
 			var el = ev.target;
-			if (!el || !el.name) return;
-			if (el.name.indexOf('cbid.') !== 0 && el.name.indexOf('group.order') !== 0) return;
-			// Skip live hot-switch shunt rule selects when instant live switch handles them via XHR
-			if (el.hasAttribute('data-pw-liveswitch-handled')) return;
-			var k = el.id || el.name;
-			if (k in initialVals) {
-				if (valOf(el) !== initialVals[k]) dirtyFields[k] = true;
-				else delete dirtyFields[k];
-			} else {
-				dirtyFields[k] = true;
+			if (!isTrackedField(el)) return;
+			var k = el.name;
+			// Programmatic sync after instant XHR live-switch updates baseline instead of flagging dirty
+			if (el._pwSyncing || el.hasAttribute('data-pw-liveswitch-handled')) {
+				initialVals[k] = groupValOfName(k);
+				delete dirtyFields[k];
+				updateDirtyBarVisibility();
+				return;
 			}
+			evaluateKeyDirty(k);
 			updateDirtyBarVisibility();
 		}
 		form.addEventListener('change', onFieldMutate, true);
 		form.addEventListener('input', onFieldMutate, true);
+		// Re-evaluate dirty state after LuCI DynamicList / Combobox clicks that may not fire native change events
+		form.addEventListener('click', function (ev) {
+			if (!baselineReady || !ev.target || !ev.target.closest) return;
+			var wrap = ev.target.closest('.cbi-dynlist, .cbi-dropdown');
+			if (!wrap) return;
+			setTimeout(function () {
+				var fields = wrap.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."]');
+				if (!fields.length) return;
+				var seen = Object.create(null);
+				for (var i = 0; i < fields.length; i++) {
+					var f = fields[i];
+					if (f._pwSyncing || f.hasAttribute('data-pw-liveswitch-handled')) continue;
+					var name = f.name;
+					if (name && !seen[name]) {
+						seen[name] = true;
+						evaluateKeyDirty(name);
+					}
+				}
+				updateDirtyBarVisibility();
+			}, 60);
+		}, true);
+		// Prevent Enter inside non-UCI filter/search/drawer/modal inputs from accidentally submitting <form name="cbi">
+		form.addEventListener('keydown', function (ev) {
+			if (ev.key !== 'Enter' || ev.defaultPrevented) return;
+			var el = ev.target;
+			if (!el || el.tagName !== 'INPUT') return;
+			var tp = String(el.type || 'text').toLowerCase();
+			if (tp === 'submit' || tp === 'button' || tp === 'reset' || tp === 'checkbox' || tp === 'radio' || tp === 'file') return;
+			if (!isTrackedField(el)) {
+				ev.preventDefault();
+			}
+		});
+		// Detect DynamicList item add/remove (+ / -) DOM mutations inside <form name="cbi">
+		if ('MutationObserver' in window) {
+			var dynTimer = null;
+			var touchedNames = Object.create(null);
+			var collectTrackedNames = function (node) {
+				if (!node || node.nodeType !== 1) return;
+				if (isTrackedField(node)) touchedNames[node.name] = true;
+				if (node.querySelectorAll) {
+					node.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."]').forEach(function (c) {
+						touchedNames[c.name] = true;
+					});
+				}
+			};
+			var mo = new MutationObserver(function (muts) {
+				if (!baselineReady) return;
+				var hit = false;
+				for (var i = 0; i < muts.length; i++) {
+					var m = muts[i];
+					for (var a = 0; a < m.addedNodes.length; a++) { collectTrackedNames(m.addedNodes[a]); hit = true; }
+					for (var r = 0; r < m.removedNodes.length; r++) { collectTrackedNames(m.removedNodes[r]); hit = true; }
+				}
+				if (!hit || !Object.keys(touchedNames).length) return;
+				if (dynTimer) clearTimeout(dynTimer);
+				dynTimer = setTimeout(function () {
+					Object.keys(touchedNames).forEach(evaluateKeyDirty);
+					touchedNames = Object.create(null);
+					updateDirtyBarVisibility();
+				}, 45);
+			});
+			mo.observe(form, { childList: true, subtree: true });
+		}
 		form.addEventListener('submit', function () {
 			if (typeof window.pwMarkServiceReloading === 'function') {
 				window.pwMarkServiceReloading(6);

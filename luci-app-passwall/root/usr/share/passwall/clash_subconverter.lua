@@ -1273,10 +1273,14 @@ function parse_clash_sub_info(headers)
 	end
 	if not userinfo then return nil end
 
-	local upload = tonumber(userinfo:match("upload=(%d+)")) or 0
-	local download = tonumber(userinfo:match("download=(%d+)")) or 0
-	local total = tonumber(userinfo:match("total=(%d+)")) or 0
-	local expire = tonumber(userinfo:match("expire=(%d+)"))
+	local upload = math.floor(tonumber(userinfo:match("upload%s*=%s*(%d+%.?%d*)")) or 0)
+	local download = math.floor(tonumber(userinfo:match("download%s*=%s*(%d+%.?%d*)")) or 0)
+	local total = math.floor(tonumber(userinfo:match("total%s*=%s*(%d+%.?%d*)")) or 0)
+	local expire_num = tonumber(userinfo:match("expire%s*=%s*(%d+%.?%d*)"))
+	local expire = expire_num and math.floor(expire_num) or nil
+	if expire and expire >= 100000000000 then
+		expire = math.floor(expire / 1000)
+	end
 	local remain = total - (upload + download)
 	if remain < 0 then remain = 0 end
 
@@ -1310,9 +1314,13 @@ function parse_clash_sub_info(headers)
 	local expired_date
 	local expire_ts = nil
 	if expire and expire > 0 then
-		local t = os.date("*t", expire)
-		expired_date = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
-		expire_ts = tostring(expire)
+		local ok_t, t = pcall(os.date, "*t", expire)
+		if ok_t and type(t) == "table" and t.year and t.year < 2100 then
+			expired_date = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+			expire_ts = tostring(expire)
+		else
+			expired_date = "长期有效"
+		end
 	else
 		expired_date = "长期有效"
 	end

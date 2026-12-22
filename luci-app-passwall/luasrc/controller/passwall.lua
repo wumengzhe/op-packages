@@ -483,6 +483,7 @@ function failover_action()
 	elseif act == "restore" or act == "switch" then
 		local target = (act == "restore") and api.get_cache_var("FAILOVER_MAIN_NODE") or http.formvalue("node")
 		if target and target ~= "" and uci_get(target) then
+			pcall(api.remove, api.TMP_PATH .. "/unlock_cache.json")
 			local rmk = uci_get(target, "remarks") or target
 			local ntype = uci_get(target, "type") or ""
 			local label = (act == "restore") and "手动切回初始主节点" or "手动切换候选节点"
@@ -1399,20 +1400,9 @@ function clear_all_nodes()
 	uci_save(true, true)
 end
 
-function delete_select_nodes()
-	local ids = http.formvalue("ids") or ""
-	local redirect = http.formvalue("redirect")
-	local selected = {}
-	for id in ids:gmatch("[^,]+") do
-		if id ~= "" then
-			selected[id] = true
-		end
-	end
-	if not next(selected) then
-		if redirect == "1" then
-			http.redirect(api.url("node_list"))
-		end
-		return
+local function purge_nodes_and_cleanup_refs(selected)
+	if type(selected) ~= "table" or not next(selected) then
+		return 0
 	end
 
 	local function filter_list_values(values)
@@ -1468,10 +1458,7 @@ function delete_select_nodes()
 	end)
 
 	if #nodes_to_delete == 0 then
-		if redirect == "1" then
-			http.redirect(api.url("node_list"))
-		end
-		return
+		return 0
 	end
 
 	for _, t in ipairs(surviving_nodes) do
@@ -1563,6 +1550,25 @@ function delete_select_nodes()
 
 	for _, id in ipairs(nodes_to_delete) do
 		uci_del(id)
+	end
+	return #nodes_to_delete
+end
+
+function delete_select_nodes()
+	local ids = http.formvalue("ids") or ""
+	local redirect = http.formvalue("redirect")
+	local selected = {}
+	for id in ids:gmatch("[^,]+") do
+		if id ~= "" then
+			selected[id] = true
+		end
+	end
+	local deleted_cnt = purge_nodes_and_cleanup_refs(selected)
+	if deleted_cnt == 0 then
+		if redirect == "1" then
+			http.redirect(api.url("node_list"))
+		end
+		return
 	end
 	if redirect == "1" then
 		uci_save()
@@ -2968,13 +2974,32 @@ function quick_setup()
 	local raw = fs.readfile(tmp_file) or ""
 	api.remove(tmp_file)
 	raw = raw:gsub("\r\n", "\n"):gsub("\r", "\n")
-	local lines, sub_urls, all_sub = {}, {}, true
+	local csc_env = setmetatable({}, { __index = _G })
+	local fn_csc = loadfile("/usr/share/passwall/clash_subconverter.lua")
+	if fn_csc then
+		setfenv(fn_csc, csc_env)
+		pcall(fn_csc)
+	end
+
+	local lines, sub_urls, sub_names, all_sub = {}, {}, {}, true
 	for line in raw:gmatch("[^\n]+") do
 		local s = api.trim(line)
 		if s ~= "" and s:sub(1, 1) ~= "#" then
 			lines[#lines + 1] = s
-			if s:match("^https?://[^/%s@]+/.+$") then
-				sub_urls[#sub_urls + 1] = s
+			local sub_u, sub_n = nil, nil
+			if csc_env.unwrap_import_url then
+				local uw = csc_env.unwrap_import_url(s)
+				if uw and uw.url and uw.url:match("^https?://[^/%s@]+/.+$") then
+					sub_u = uw.url
+					sub_n = uw.name
+				end
+			end
+			if not sub_u and s:match("^https?://[^/%s@]+/.+$") then
+				sub_u = s
+			end
+			if sub_u then
+				sub_urls[#sub_urls + 1] = sub_u
+				sub_names[#sub_urls] = sub_n
 			else
 				all_sub = false
 			end
@@ -3003,30 +3028,23 @@ function quick_setup()
 					sids[#sids + 1] = matched_sid
 				else
 					local sid = "sub_" .. api.gen_random_char(5)
-					local rmk = gen_unique_sub_remark((#sub_urls == 1) and group or (group ~= "" and (group .. idx) or ""))
+					local hint = (#sub_urls == 1) and (group ~= "" and group or (sub_names[idx] or ""))
+						or (group ~= "" and (group .. idx) or (sub_names[idx] or ""))
+					local rmk = gen_unique_sub_remark(hint)
 					uci:section(c_config, "subscribe_list", sid)
 					uci_set(sid, "remark", rmk)
 					uci_set(sid, "url", u)
+					uci_set(sid, "sub_auto_dns", "1")
 					uci_set(sid, "update_week_mode", "7")
 					uci_set(sid, "update_time_mode", "04:30")
 					sids[#sids + 1] = sid
 				end
 			end
 		end
-		if auto_start then
-			uci_set("@global[0]", "enabled", "1")
-			local first_norm = select_first_usable_global_node()
-			if not first_norm then
-				local cur_id = uci_get("@global[0]", "node") or ""
-				local cur_sec = cur_id ~= "" and uci_get(cur_id) or nil
-				if not cur_sec or (cur_sec.protocol and cur_sec.protocol:find("^_")) then
-					uci_del("@global[0]", "node")
-					uci_set("@global[0]", "flush_set", "1")
-				end
-				ensure_normal_dns_mode()
-			end
-		end
-		uci_save(true, true)
+		-- Commit subscribe_list without prematurely enabling or reloading PassWall;
+		-- subscribe.lua (quickstart) enables and starts PassWall only after subscription succeeds.
+		uci_save(true, false)
+		luci.sys.call("(/usr/share/passwall/app.sh start_crontab) </dev/null >/dev/null 2>&1 &")
 		local sid_arg = util.shellquote(table.concat(sids, ","))
 		local qs_arg = auto_start and " quickstart" or ""
 		start_manual_subscribe("start " .. sid_arg .. " manual" .. qs_arg)
@@ -3231,7 +3249,17 @@ local function humanize_chain(chains, node_map)
 	return leaf_lbl, leaf_raw
 end
 
-function connections_data()
+local function format_host_port(host, dport)
+	host = tostring(host or "")
+	dport = tostring(dport or "")
+	if host == "" or dport == "" then return host end
+	if host:find(":", 1, true) and host:sub(1, 1) ~= "[" then
+		return "[" .. host .. "]:" .. dport
+	end
+	return host .. ":" .. dport
+end
+
+function connections_data(test_opts)
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
 	if not g_enabled then
 		http_write_json({ ok = true, backend = "stopped", active_count = 0, upload_total = 0, download_total = 0, connections = {} })
@@ -3239,52 +3267,64 @@ function connections_data()
 	end
 
 	local _, _, lan_by_ip = api.get_lan_devices()
+	if test_opts and test_opts.lan_by_ip then lan_by_ip = test_opts.lan_by_ip end
 	local node_map = build_node_remark_map()
 	local step_meta_map = build_shunt_step_meta_map()
-	local kb_active = (api.get_cache_var("SIMPLE_KERNEL_BYPASS") == "1")
-	local api_port = api.get_cache_var("CLASH_API_PORT")
+	local api_port = (test_opts and test_opts.clash_api_port) or api.get_cache_var("CLASH_API_PORT")
 	if api_port and api_port ~= "" then
-		local secret_file = api.TMP_PATH .. "/clash_api.secret"
-		local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
-		local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
-		local raw = luci.sys.exec("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 " .. hdr .. util.shellquote("http://127.0.0.1:" .. tostring(api_port) .. "/connections") .. " 2>/dev/null")
+		local raw = test_opts and test_opts.mock_clash_json or nil
+		if not raw then
+			local secret_file = api.TMP_PATH .. "/clash_api.secret"
+			local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
+			local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
+			raw = luci.sys.exec("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 " .. hdr .. util.shellquote("http://127.0.0.1:" .. tostring(api_port) .. "/connections") .. " 2>/dev/null")
+		end
 		local parsed = (raw and raw ~= "") and jsonParse(raw) or nil
 		if parsed and type(parsed.connections) == "table" then
 			local list = {}
+			local active_up_sum, active_down_sum = 0, 0
+			local skipped_direct_up, skipped_direct_down = 0, 0
 			for _, c in ipairs(parsed.connections) do
-				local md = type(c.metadata) == "table" and c.metadata or {}
-				local sip = tostring(md.sourceIP or "")
-				local dev = (sip ~= "" and lan_by_ip and lan_by_ip[sip]) or nil
-				local host = tostring(md.host ~= "" and md.host or (md.sniffHost ~= "" and md.sniffHost or (md.destinationIP or "")))
-				local dport = tostring(md.destinationPort or "")
-				local dst = (dport ~= "" and host ~= "") and (host .. ":" .. dport) or host
-				local net = tostring(md.network or "tcp"):upper()
-				local rule_txt = tostring(c.rule or "")
-				if c.rulePayload and tostring(c.rulePayload) ~= "" then
-					rule_txt = rule_txt .. "(" .. tostring(c.rulePayload) .. ")"
-				end
 				local out_lbl, leaf_raw = humanize_chain(c.chains, node_map)
-				local step_lbl, step_kind = resolve_connection_step(c, c.chains, step_meta_map, (rule_txt ~= "") and rule_txt or "final")
 				local up = tonumber(c.upload) or 0
 				local down = tonumber(c.download) or 0
-				list[#list + 1] = {
-					id = tostring(c.id or ""),
-					src_ip = sip,
-					src_mac = (dev and dev.mac and dev.mac ~= "") and dev.mac or "",
-					src_name = (dev and dev.name and dev.name ~= "") and dev.name or "",
-					host = host,
-					dst = dst,
-					dip = tostring(md.destinationIP or ""),
-					proto = net,
-					rule = (rule_txt ~= "") and rule_txt or "final",
-					step_label = step_lbl,
-					step_kind = step_kind,
-					outbound = out_lbl,
-					is_direct = (leaf_raw == "direct"),
-					upload = up,
-					download = down,
-					start = tostring(c.start or ""),
-				}
+				if leaf_raw == "direct" or leaf_raw == "block" or leaf_raw == "dns-out" then
+					skipped_direct_up = skipped_direct_up + up
+					skipped_direct_down = skipped_direct_down + down
+				else
+					local md = type(c.metadata) == "table" and c.metadata or {}
+					local sip = tostring(md.sourceIP or "")
+					local dip = tostring(md.destinationIP or "")
+					local dport = tostring(md.destinationPort or "")
+					local dev = (sip ~= "" and lan_by_ip and lan_by_ip[sip]) or nil
+					local host = tostring(md.host ~= "" and md.host or (md.sniffHost ~= "" and md.sniffHost or dip))
+					local dst = format_host_port(host, dport)
+					local net = tostring(md.network or "tcp"):upper()
+					local rule_txt = tostring(c.rule or "")
+					if c.rulePayload and tostring(c.rulePayload) ~= "" then
+						rule_txt = rule_txt .. "(" .. tostring(c.rulePayload) .. ")"
+					end
+					local step_lbl, step_kind = resolve_connection_step(c, c.chains, step_meta_map, (rule_txt ~= "") and rule_txt or "final")
+					active_up_sum = active_up_sum + up
+					active_down_sum = active_down_sum + down
+					list[#list + 1] = {
+						id = tostring(c.id or ""),
+						src_ip = sip,
+						src_mac = (dev and dev.mac and dev.mac ~= "") and dev.mac or "",
+						src_name = (dev and dev.name and dev.name ~= "") and dev.name or "",
+						host = host,
+						dst = dst,
+						dip = dip,
+						proto = net,
+						rule = (rule_txt ~= "") and rule_txt or "final",
+						step_label = step_lbl,
+						step_kind = step_kind,
+						outbound = out_lbl,
+						upload = up,
+						download = down,
+						start = tostring(c.start or ""),
+					}
+				end
 			end
 			table.sort(list, function(a, b)
 				return (a.download + a.upload) > (b.download + b.upload)
@@ -3295,72 +3335,19 @@ function connections_data()
 				for i = 1, 250 do trimmed[i] = list[i] end
 				list = trimmed
 			end
+			local tot_up = math.max(active_up_sum, (tonumber(parsed.uploadTotal) or 0) - skipped_direct_up)
+			local tot_down = math.max(active_down_sum, (tonumber(parsed.downloadTotal) or 0) - skipped_direct_down)
 			http_write_json({
 				ok = true,
 				backend = "clash_api",
-				kernel_bypass = kb_active,
 				can_close = true,
 				active_count = total_cnt,
-				upload_total = tonumber(parsed.uploadTotal) or 0,
-				download_total = tonumber(parsed.downloadTotal) or 0,
+				upload_total = tot_up,
+				download_total = tot_down,
 				connections = list,
 			})
 			return
 		end
-	end
-
-	-- Fallback to kernel nf_conntrack summary when using Xray or sing-box-tiny without Clash API
-	local ct_path = fs.access("/proc/net/nf_conntrack") and "/proc/net/nf_conntrack" or (fs.access("/proc/net/ip_conntrack") and "/proc/net/ip_conntrack" or nil)
-	local list = {}
-	local up_sum, down_sum = 0, 0
-	if ct_path then
-		local count = 0
-		for line in io.lines(ct_path) do
-			local proto = line:match("^ipv[46]%s+%d+%s+(%a+)")
-			if proto == "tcp" or proto == "udp" then
-				local sip, dip, dport = line:match("src=([%x%.:]+)%s+dst=([%x%.:]+)%s+sport=%d+%s+dport=(%d+)")
-				if sip and dip and sip ~= "127.0.0.1" and dip ~= "127.0.0.1" and not dip:find("^192%.168%.") and not dip:find("^10%.") then
-					if proto ~= "tcp" or line:find("ESTABLISHED", 1, true) then
-						count = count + 1
-						if #list < 200 then
-							local b1, b2 = line:match("bytes=(%d+).+bytes=(%d+)")
-							local up = tonumber(b1) or 0
-							local down = tonumber(b2) or 0
-							up_sum = up_sum + up
-							down_sum = down_sum + down
-							local dev = lan_by_ip and lan_by_ip[sip] or nil
-							list[#list + 1] = {
-								id = "",
-								src_ip = sip,
-								src_mac = (dev and dev.mac and dev.mac ~= "") and dev.mac or "",
-								src_name = (dev and dev.name and dev.name ~= "") and dev.name or "",
-								host = dip,
-								dst = dip .. ":" .. dport,
-								dip = dip,
-								proto = proto:upper(),
-								rule = "conntrack",
-								outbound = "-",
-								is_direct = false,
-								upload = up,
-								download = down,
-								start = "",
-							}
-						end
-					end
-				end
-			end
-		end
-		table.sort(list, function(a, b) return (a.download + a.upload) > (b.download + b.upload) end)
-		http_write_json({
-			ok = true,
-			backend = "conntrack",
-			can_close = false,
-			active_count = count,
-			upload_total = up_sum,
-			download_total = down_sum,
-			connections = list,
-		})
-		return
 	end
 
 	http_write_json({ ok = true, backend = "unavailable", can_close = false, active_count = 0, upload_total = 0, download_total = 0, connections = {} })
@@ -4080,6 +4067,7 @@ function live_switch_outbound()
 	if g_enabled and default_acl_on and fo_active and not target:find("^_") and uci_get(target, "protocol") ~= "_shunt" then
 		if (scope == "global" and fo_target == "global") or (scope == "shunt_default" and fo_target == "shunt") then
 			local rem_changes = persist_uci_without_procd_reload()
+			pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
 			api.set_cache_var("socks_failover", target)
 			api.set_cache_var("FAILOVER_MAIN_NODE", target)
 			if scope == "global" and api.get_cache_var("ACL_GLOBAL_node") ~= "socks_failover" then
@@ -4125,8 +4113,22 @@ function live_switch_outbound()
 				local _, put_code = clash_api_request("PUT", "/proxies/" .. selector_tag, { name = desired_tag })
 				if put_code == 200 or put_code == 204 then
 					local rem_changes = persist_uci_without_procd_reload()
+					pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
 					if scope == "global" then
 						api.set_cache_var("ACL_GLOBAL_node", target)
+					end
+					local cdata = clash_api_request("GET", "/connections")
+					if cdata and type(cdata.connections) == "table" then
+						for _, conn in ipairs(cdata.connections) do
+							if conn.id and type(conn.chains) == "table" then
+								for _, ch in ipairs(conn.chains) do
+									if ch == selector_tag then
+										clash_api_request("DELETE", "/connections/" .. tostring(conn.id))
+										break
+									end
+								end
+							end
+						end
 					end
 					local lbl, is_sh = format_active_status_label()
 					http_write_json({
@@ -5290,21 +5292,28 @@ function delete_dup_nodes()
 
 	rebind_scalar("@global[0]", "node")
 	rebind_scalar("@global[0]", "udp_node")
-	rebind_list("@global[0]", "failover_nodes")
+	rebind_list("@global[0]", "failover_backup_nodes")
 	uci_foreach("nodes", function(n)
 		local nid = n[".name"]
 		if not remap[nid] then
 			if n.protocol == "_shunt" then
 				rebind_scalar(nid, "default_node")
 				rebind_scalar(nid, "default_proxy_tag")
+				rebind_scalar(nid, "ruleset_download_detour")
 				rebind_list(nid, "default_fallback_nodes")
 			elseif n.protocol == "_urltest" or n.protocol == "_balancing" then
 				rebind_list(nid, "urltest_node")
 				rebind_list(nid, "balancing_node")
+				rebind_scalar(nid, "fallback_node")
 			end
 			rebind_scalar(nid, "preproxy_node")
 			rebind_scalar(nid, "to_node")
 		end
+	end)
+	uci_foreach("subscribe_list", function(sub)
+		local sid = sub[".name"]
+		rebind_scalar(sid, "preproxy_node")
+		rebind_scalar(sid, "to_node")
 	end)
 	uci_foreach("simple_shunt_rule", function(r)
 		local rid = r[".name"]
@@ -5553,7 +5562,7 @@ end
 
 -- ISO-3166-1 alpha-3 -> alpha-2 table for Google Gemini WIZ_global_data region codes
 local GEMINI_ISO3_TO_ISO2 = {
-	USA = "US", JPN = "JP", SGP = "SG", HKG = "HK", TWN = "TW", KOR = "KR", GBR = "GB",
+	USA = "US", JPN = "JP", SGP = "SG", HKG = "HK", MAC = "MO", TWN = "TW", KOR = "KR", GBR = "GB",
 	DEU = "DE", FRA = "FR", NLD = "NL", CAN = "CA", AUS = "AU", IND = "IN", MYS = "MY",
 	THA = "TH", VNM = "VN", PHL = "PH", IDN = "ID", TUR = "TR", ARG = "AR", BRA = "BR",
 	CHE = "CH", SWE = "SE", FIN = "FI", NOR = "NO", DNK = "DK", IRL = "IE", ITA = "IT",
@@ -5561,13 +5570,18 @@ local GEMINI_ISO3_TO_ISO2 = {
 	ISR = "IL", ARE = "AE", SAU = "SA", ZAF = "ZA", MEX = "MX", CHL = "CL", COL = "CO",
 	PER = "PE", CZE = "CZ", HUN = "HU", ROU = "RO", BGR = "BG", GRC = "GR", UKR = "UA",
 	KAZ = "KZ", PAK = "PK", BGD = "BD", NPL = "NP", LKA = "LK", KHM = "KH", MMR = "MM",
-	MNG = "MN", ISL = "IS", EST = "EE", LVA = "LV", LTU = "LT", SVK = "SK", SVN = "SI",
-	HRV = "HR", SRB = "RS", CYP = "CY", MLT = "MT", NGA = "NG", KEN = "KE", EGY = "EG",
-	CHN = "CN", MAC = "MO", RUS = "RU", BLR = "BY", IRN = "IR", PRK = "KP", CUB = "CU", SYR = "SY",
+	MNG = "MN", LAO = "LA", BRN = "BN", GUM = "GU", PRI = "PR", ISL = "IS", EST = "EE",
+	LVA = "LV", LTU = "LT", SVK = "SK", SVN = "SI", HRV = "HR", SRB = "RS", BIH = "BA",
+	MKD = "MK", ALB = "AL", MDA = "MD", MNE = "ME", CYP = "CY", MLT = "MT", MCO = "MC",
+	GEO = "GE", ARM = "AM", AZE = "AZ", UZB = "UZ", KGZ = "KG", TJK = "TJ", QAT = "QA",
+	KWT = "KW", OMN = "OM", BHR = "BH", JOR = "JO", LBN = "LB", IRQ = "IQ", NGA = "NG",
+	KEN = "KE", EGY = "EG", MAR = "MA", TUN = "TN", DZA = "DZ", PAN = "PA", CRI = "CR",
+	URY = "UY", PRY = "PY", ECU = "EC", VEN = "VE", DOM = "DO",
+	CHN = "CN", RUS = "RU", BLR = "BY", IRN = "IR", PRK = "KP", CUB = "CU", SYR = "SY",
 }
 
 local function build_unlock_cache_sig(g_node, dial_socks)
-	local parts = { tostring(g_node or "default"), tostring(dial_socks or "") }
+	local parts = { "r449", tostring(g_node or "default"), tostring(dial_socks or "") }
 	if g_node and g_node ~= "" and uci_get(g_node, "protocol") == "_shunt" then
 		parts[#parts + 1] = tostring(uci_get(g_node, "default_node") or "")
 		uci_foreach("simple_shunt_rule", function(r)
@@ -5579,7 +5593,7 @@ local function build_unlock_cache_sig(g_node, dial_socks)
 	return table.concat(parts, "|")
 end
 
--- On-Demand Streaming & AI Unlock Matrix Probe
+-- On-Demand 7-Platform Streaming & AI Unlock Matrix + HTTP Latency Probe
 function unlock_probe()
 	local force = (http.formvalue("force") == "1")
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
@@ -5619,26 +5633,77 @@ function unlock_probe()
 		U=%s
 		D=%s
 		curl -V 2>/dev/null | grep -qw libz && C="--compressed" || C=""
-		(curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{url_effective}\n" "https://www.netflix.com/title/81280792" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_full") &
-		(curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{url_effective}\n" "https://www.netflix.com/title/80018499" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_orig") &
-		(curl $C -sL -r 0-2047 -D "$D/disney_hdr" -o /dev/null $P -A "$U" -H "Accept: text/html,application/xhtml+xml,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "__PW_META__:%%{http_code}:%%{url_effective}\n" "https://www.disneyplus.com/" 2>/dev/null > "$D/disney") &
-		(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{url_effective}\n" "https://www.youtube.com/premium" 2>/dev/null | grep -oE '"countryCode":"[A-Z]{2}"|"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"|Premium is not available|www\.google\.cn|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/ytb") &
-		(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -w "\n__PW_META__:%%{http_code}\n" "https://chatgpt.com/cdn-cgi/trace" 2>/dev/null > "$D/gpt_tr"; curl -s -o /dev/null -w "%%{http_code}" $P -A "$U" --connect-timeout 4 --max-time 8 "https://ios.chat.openai.com/public-api/mobile/server_status/v1" 2>/dev/null > "$D/gpt_st") &
-		(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{url_effective}\n" "https://gemini.google.com/app" 2>/dev/null | grep -oE ',2,1,200,"[A-Z]{3}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/gemini") &
-		(curl -sL $P -A "$U" --connect-timeout 4 --max-time 8 -X POST -w "\n__PW_META__:%%{http_code}\n" "https://www.tiktok.com/passport/web/store_region/" 2>/dev/null > "$D/tk_api"; curl -sL -r 0-1023 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 8 -w "%%{http_code}:%%{url_effective}" "https://www.tiktok.com/" 2>/dev/null > "$D/tk_web") &
+		(curl -s -r 0-0 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 6 -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" "https://www.netflix.com/robots.txt" 2>/dev/null > "$D/nf_rtt"; curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.netflix.com/title/81280792" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_full") &
+		(curl $C -sL $P -A "$U" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.netflix.com/title/80018499" 2>/dev/null | grep -oE 'Not Available|og:video|"id":"[A-Z]{2}"|"country":"[A-Z]{2}"|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/nf_orig") &
+		(curl -s -r 0-0 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 6 -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" "https://www.disneyplus.com/robots.txt" 2>/dev/null > "$D/ds_rtt"; curl $C -sL -r 0-2047 -D "$D/disney_hdr" -o /dev/null $P -A "$U" -H "Accept: text/html,application/xhtml+xml,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.disneyplus.com/" 2>/dev/null > "$D/disney") &
+		(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.youtube.com/premium" 2>/dev/null | grep -oE '"countryCode":"[A-Z]{2}"|"INNERTUBE_CONTEXT_GL":"[A-Z]{2}"|Premium is not available|www\.google\.cn|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/ytb") &
+		(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://chatgpt.com/cdn-cgi/trace" 2>/dev/null > "$D/gpt_tr"; curl -s -o /dev/null -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" $P -A "$U" --connect-timeout 4 --max-time 8 "https://ios.chat.openai.com/public-api/mobile/server_status/v1" 2>/dev/null > "$D/gpt_st") &
+		(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://claude.ai/cdn-cgi/trace" 2>/dev/null > "$D/cld_tr"; curl -s -o /dev/null -w "%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}" $P -A "$U" --connect-timeout 4 --max-time 8 "https://api.anthropic.com/v1/models" 2>/dev/null > "$D/cld_st") &
+		(curl $C -sL $P -A "$U" -H "Accept-Language: en-US,en;q=0.9" --connect-timeout 4 --max-time 10 -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://gemini.google.com/app" 2>/dev/null | grep -oE ',2,1,200,"[A-Z]{3}"|WIZ_global_data|unsupported_country|not available in your country|__PW_META__:[0-9]+:[^[:space:]]+' > "$D/gemini") &
+		(curl -s $P -A "$U" --connect-timeout 4 --max-time 8 -X POST -w "\n__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}\n" "https://www.tiktok.com/passport/web/store_region/" 2>/dev/null > "$D/tk_api"; curl -sL -r 0-1023 -o /dev/null $P -A "$U" --connect-timeout 4 --max-time 8 -w "__PW_META__:%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}:%%{time_redirect}:%%{url_effective}\n" "https://www.tiktok.com/" 2>/dev/null > "$D/tk_web") &
 		wait
 	]==], proxy_flag, ua, util.shellquote(tmp_dir))
 	luci.sys.call(sh_cmd)
 
 	local function rf(name) return fs.readfile(tmp_dir .. "/" .. name) or "" end
+	local function calc_rtt_ms(pre_s, start_s, redir_s)
+		local pre = tonumber(pre_s)
+		local st = tonumber(start_s)
+		local rd = tonumber(redir_s) or 0
+		if not pre or not st or st <= 0 or pre < 0 then return nil end
+		local diff = st - pre
+		if rd > 0 and diff > rd and (diff - rd) >= 0.001 then
+			diff = diff - rd
+		end
+		if diff <= 0 then diff = st end
+		local ms = math.floor(diff * 1000 + 0.5)
+		if ms < 1 then ms = 1 end
+		if ms > 15000 then return nil end
+		return ms
+	end
+	local function parse_meta_url(blob)
+		local c, pre, st, rd, u = blob:match("__PW_META__:(%d+):([%d%.]+):([%d%.]+):([%d%.]+):([^\r\n]*)")
+		if c then
+			local cn = tonumber(c) or 0
+			return cn, u or "", (cn > 0 and calc_rtt_ms(pre, st, rd) or nil)
+		end
+		local c2, u2 = blob:match("__PW_META__:(%d+):([^\r\n]*)")
+		return tonumber(c2) or 0, u2 or "", nil
+	end
+	local function parse_meta_simple(blob)
+		local c, pre, st = blob:match("__PW_META__:(%d+):([%d%.]+):([%d%.]+)")
+		if c then
+			local cn = tonumber(c) or 0
+			return cn, (cn > 0 and calc_rtt_ms(pre, st, 0) or nil)
+		end
+		local c2 = tonumber(blob:match("__PW_META__:(%d+)")) or 0
+		return c2, nil
+	end
+	local function parse_code_rtt(blob)
+		local c, pre, st = blob:match("^%s*(%d+):([%d%.]+):([%d%.]+)")
+		if c then
+			local cn = tonumber(c) or 0
+			return cn, (cn > 0 and calc_rtt_ms(pre, st, 0) or nil)
+		end
+		local c2 = tonumber(api.trim(blob)) or 0
+		return c2, nil
+	end
+
 	local items = {}
+	local function push_item(it, ms)
+		if it.state ~= "failed" and ms and ms > 0 then
+			it.ms = ms
+		end
+		items[#items + 1] = it
+	end
 
 	-- 1. Netflix
+	local _, nf_edge_ms = parse_code_rtt(rf("nf_rtt"))
 	local nf_full = rf("nf_full")
 	local nf_orig = rf("nf_orig")
-	local nf_fc, nf_fu = nf_full:match("__PW_META__:(%d+):([^\r\n]*)")
-	local nf_oc, nf_ou = nf_orig:match("__PW_META__:(%d+):([^\r\n]*)")
-	nf_fc, nf_oc = tonumber(nf_fc) or 0, tonumber(nf_oc) or 0
+	local nf_fc, nf_fu, nf_fms = parse_meta_url(nf_full)
+	local nf_oc, nf_ou, nf_oms = parse_meta_url(nf_orig)
+	local nf_ms = nf_edge_ms or nf_fms or nf_oms
 	local nf_reg = (nf_fu or ""):match("netflix%.com/([a-z][a-z])[%-/]")
 		or (nf_ou or ""):match("netflix%.com/([a-z][a-z])[%-/]")
 		or nf_full:match('"id":"([A-Z][A-Z])"')
@@ -5647,140 +5712,219 @@ function unlock_probe()
 		or nf_orig:match('"country":"([A-Z][A-Z])"')
 	nf_reg = nf_reg and nf_reg:upper() or ""
 	if nf_fc == 200 and not nf_full:find("Not Available", 1, true) then
-		items[#items + 1] = { id = "netflix", name = "Netflix", state = "yes", label = (nf_reg ~= "" and nf_reg or i18n.translate("Unlocked")) }
+		push_item({ id = "netflix", name = "Netflix", state = "yes", label = (nf_reg ~= "" and nf_reg or i18n.translate("Unlocked")) }, nf_ms)
 	elseif nf_oc == 200 and not nf_orig:find("Not Available", 1, true) then
 		local orig_lbl = (nf_reg ~= "") and (nf_reg .. " · " .. i18n.translate("Originals Only")) or i18n.translate("Originals Only")
-		items[#items + 1] = { id = "netflix", name = "Netflix", state = "partial", label = orig_lbl }
+		push_item({ id = "netflix", name = "Netflix", state = "partial", label = orig_lbl }, nf_ms)
 	elseif nf_fc > 0 or nf_oc > 0 then
-		items[#items + 1] = { id = "netflix", name = "Netflix", state = "no", label = i18n.translate("Blocked") }
+		push_item({ id = "netflix", name = "Netflix", state = "no", label = i18n.translate("Blocked") }, nf_ms)
 	else
-		items[#items + 1] = { id = "netflix", name = "Netflix", state = "failed", label = i18n.translate("Timeout") }
+		push_item({ id = "netflix", name = "Netflix", state = "failed", label = i18n.translate("Timeout") }, nil)
 	end
 
 	-- 2. Disney+
-	local ds = rf("disney")
+	local _, ds_edge_ms = parse_code_rtt(rf("ds_rtt"))
+	local ds_meta = rf("disney")
 	local ds_hdr = rf("disney_hdr")
-	local ds_c, ds_u = ds:match("__PW_META__:(%d+):([^\r\n]*)")
-	ds_c = tonumber(ds_c) or 0
-	local dreg = ""
-	for hreg in ds_hdr:gmatch("[Rr][Ee][Gg][Ii][Oo][Nn]:%s*([A-Za-z][A-Za-z])") do
-		dreg = hreg:upper()
-	end
-	if dreg == "" then
-		for ploc in ds_hdr:gmatch("[Pp][Hh][Yy][Ss][Ii][Cc][Aa][Ll]%-[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:%s*([A-Za-z][A-Za-z])") do
-			dreg = ploc:upper()
+	local ds_c, ds_u, ds_hms = parse_meta_url(ds_meta)
+	local ds_ms = ds_edge_ms or ds_hms
+	local ds_reg = nil
+	for line in ds_hdr:gmatch("[^\r\n]+") do
+		local k, v = line:match("^([%w%-_]+):%s*(.-)%s*$")
+		if k then
+			local kl = k:lower()
+			if (kl == "region" or kl == "physical-location" or kl == "x-disney-region") and v:match("^[A-Za-z][A-Za-z]$") then
+				ds_reg = v:upper()
+			end
 		end
 	end
-	if dreg == "" then
-		local ureg = tostring(ds_u or ""):match("disneyplus%.com/([a-z][a-z])[%-/]")
-		if ureg then dreg = ureg:upper() end
+	if not ds_reg and ds_u then
+		local u_cc = ds_u:match("disneyplus%.com/[a-z][a-z]%-([a-z][a-z])") or ds_u:match("disneyplus%.com/([a-z][a-z])/")
+		if u_cc and u_cc ~= "en" and u_cc ~= "zh" and u_cc ~= "ja" and u_cc ~= "ko" then
+			ds_reg = u_cc:upper()
+		end
 	end
 	local ds_u_low = tostring(ds_u or ""):lower()
 	local ds_hdr_low = ds_hdr:lower()
 	local ds_unavail = ds_u_low:find("unavailable", 1, true)
-		or ds_hdr_low:find("pathname:%s*/unavailable")
-		or ds_c == 403 or dreg == "CN" or dreg == "RU"
+		or ds_u_low:find("not-available", 1, true)
+		or ds_u_low:find("preview", 1, true)
+		or ds_hdr_low:find("pathname: /unavailable", 1, true)
 	if ds_c == 0 then
-		items[#items + 1] = { id = "disney", name = "Disney+", state = "failed", label = i18n.translate("Timeout") }
-	elseif ds_unavail then
-		items[#items + 1] = { id = "disney", name = "Disney+", state = "no", label = i18n.translate("Unavailable") }
+		push_item({ id = "disney", name = "Disney+", state = "failed", label = i18n.translate("Timeout") }, nil)
+	elseif ds_c == 403 or ds_unavail then
+		local dlbl = ds_reg and (ds_reg .. " · " .. i18n.translate("Unavailable")) or i18n.translate("Unavailable")
+		push_item({ id = "disney", name = "Disney+", state = "no", label = dlbl }, ds_ms)
 	elseif ds_c >= 200 and ds_c < 400 then
-		items[#items + 1] = { id = "disney", name = "Disney+", state = "yes", label = (dreg ~= "" and dreg or i18n.translate("Unlocked")) }
+		push_item({ id = "disney", name = "Disney+", state = "yes", label = ds_reg or i18n.translate("Unlocked") }, ds_ms)
 	else
-		items[#items + 1] = { id = "disney", name = "Disney+", state = "no", label = "HTTP " .. tostring(ds_c) }
+		push_item({ id = "disney", name = "Disney+", state = "no", label = "HTTP " .. tostring(ds_c) }, ds_ms)
 	end
 
 	-- 3. YouTube
 	local ytb = rf("ytb")
-	local yt_c = tonumber(ytb:match("__PW_META__:(%d+):")) or 0
+	local yt_c, yt_u, yt_ms = parse_meta_url(ytb)
+	local yt_u_low = tostring(yt_u or ""):lower()
+	local yt_is_sorry = yt_u_low:find("google.com/sorry", 1, true) ~= nil or yt_u_low:find("/sorry/", 1, true) ~= nil or yt_c == 429
 	local ycc_offer = ytb:match('"countryCode":"([A-Z][A-Z])"')
 	local ycc_gl = ytb:match('"INNERTUBE_CONTEXT_GL":"([A-Z][A-Z])"')
 	local ycc = ycc_offer or ycc_gl
 	if yt_c == 0 and not ycc then
-		items[#items + 1] = { id = "youtube", name = "YouTube", state = "failed", label = i18n.translate("Timeout") }
+		push_item({ id = "youtube", name = "YouTube", state = "failed", label = i18n.translate("Timeout") }, nil)
+	elseif yt_is_sorry then
+		push_item({
+			id = "youtube",
+			name = "YouTube",
+			state = "partial",
+			label = (ycc and (ycc .. " · ") or "") .. i18n.translate("CAPTCHA"),
+			tip = i18n.translate("Shared exit IP triggered Google human verification; signed-in browser sessions are usually unaffected."),
+		}, yt_ms)
 	elseif ytb:find("www.google.cn", 1, true) or ycc == "CN" then
-		items[#items + 1] = { id = "youtube", name = "YouTube", state = "no", label = "CN (" .. i18n.translate("Restricted") .. ")" }
+		push_item({ id = "youtube", name = "YouTube", state = "no", label = "CN (" .. i18n.translate("Restricted") .. ")" }, yt_ms)
 	elseif not ycc_offer and ytb:find("Premium is not available", 1, true) then
-		items[#items + 1] = { id = "youtube", name = "YouTube", state = "no", label = (ycc and (ycc .. " · ") or "") .. i18n.translate("Unavailable") }
+		push_item({ id = "youtube", name = "YouTube", state = "no", label = (ycc and (ycc .. " · ") or "") .. i18n.translate("Unavailable") }, yt_ms)
 	elseif ycc then
-		items[#items + 1] = { id = "youtube", name = "YouTube", state = "yes", label = ycc }
+		push_item({ id = "youtube", name = "YouTube", state = "yes", label = ycc }, yt_ms)
 	elseif yt_c >= 200 and yt_c < 400 then
-		items[#items + 1] = { id = "youtube", name = "YouTube", state = "yes", label = i18n.translate("Unlocked") }
+		push_item({ id = "youtube", name = "YouTube", state = "yes", label = i18n.translate("Unlocked") }, yt_ms)
 	else
-		items[#items + 1] = { id = "youtube", name = "YouTube", state = "no", label = "HTTP " .. tostring(yt_c) }
+		push_item({ id = "youtube", name = "YouTube", state = "no", label = "HTTP " .. tostring(yt_c) }, yt_ms)
 	end
 
 	-- 4. ChatGPT
 	local gpt_tr = rf("gpt_tr")
-	local gpt_tc = tonumber(gpt_tr:match("__PW_META__:(%d+)")) or 0
-	local gpt_st = tonumber(api.trim(rf("gpt_st"))) or 0
+	local gpt_tc, gpt_tms = parse_meta_simple(gpt_tr)
+	local gpt_st, gpt_sms = parse_code_rtt(rf("gpt_st"))
+	local gpt_ms = gpt_tms or gpt_sms
 	local gpt_loc = gpt_tr:match("loc=([A-Z][A-Z])")
 	local gpt_blocked = { CN = true, HK = true, MO = true, RU = true, IR = true, KP = true, CU = true, SY = true, BY = true }
 	if gpt_loc then
 		if gpt_blocked[gpt_loc] or gpt_st == 403 then
-			items[#items + 1] = { id = "chatgpt", name = "ChatGPT", state = "no", label = gpt_loc .. " (" .. i18n.translate("Restricted") .. ")" }
+			push_item({ id = "chatgpt", name = "ChatGPT", state = "no", label = gpt_loc .. " (" .. i18n.translate("Restricted") .. ")" }, gpt_ms)
 		else
-			items[#items + 1] = { id = "chatgpt", name = "ChatGPT", state = "yes", label = gpt_loc }
+			push_item({ id = "chatgpt", name = "ChatGPT", state = "yes", label = gpt_loc }, gpt_ms)
 		end
 	elseif gpt_tc > 0 or gpt_st > 0 then
 		if gpt_st == 403 or gpt_tc == 403 then
-			items[#items + 1] = { id = "chatgpt", name = "ChatGPT", state = "no", label = i18n.translate("Restricted") }
+			push_item({ id = "chatgpt", name = "ChatGPT", state = "no", label = i18n.translate("Restricted") }, gpt_ms)
 		elseif gpt_st == 200 or (gpt_tc >= 200 and gpt_tc < 400) then
-			items[#items + 1] = { id = "chatgpt", name = "ChatGPT", state = "yes", label = i18n.translate("Unlocked") }
+			push_item({ id = "chatgpt", name = "ChatGPT", state = "yes", label = i18n.translate("Unlocked") }, gpt_ms)
 		else
-			items[#items + 1] = { id = "chatgpt", name = "ChatGPT", state = "no", label = "HTTP " .. tostring(gpt_st > 0 and gpt_st or gpt_tc) }
+			push_item({ id = "chatgpt", name = "ChatGPT", state = "no", label = "HTTP " .. tostring(gpt_st > 0 and gpt_st or gpt_tc) }, gpt_ms)
 		end
 	else
-		items[#items + 1] = { id = "chatgpt", name = "ChatGPT", state = "failed", label = i18n.translate("Timeout") }
+		push_item({ id = "chatgpt", name = "ChatGPT", state = "failed", label = i18n.translate("Timeout") }, nil)
 	end
 
-	-- 5. Gemini
+	-- 5. Claude (Anthropic Supported Regions Policy excludes CN, HK, MO, RU, BY, IR, KP, CU, SY, etc.)
+	local cld_tr = rf("cld_tr")
+	local cld_tc, cld_tms = parse_meta_simple(cld_tr)
+	local cld_st, cld_sms = parse_code_rtt(rf("cld_st"))
+	local cld_ms = cld_tms or cld_sms
+	local cld_loc = cld_tr:match("loc=([A-Z][A-Z])")
+	local cld_blocked = {
+		CN = true, HK = true, MO = true, RU = true, BY = true, IR = true, KP = true, CU = true, SY = true,
+		AF = true, MM = true, VE = true, YE = true, SD = true, SS = true, LY = true, SO = true, CF = true,
+		CD = true, ML = true, NI = true, ZW = true,
+	}
+	if cld_loc then
+		if cld_blocked[cld_loc] or cld_st == 403 or cld_tc == 403 then
+			push_item({ id = "claude", name = "Claude", state = "no", label = cld_loc .. " (" .. i18n.translate("Restricted") .. ")" }, cld_ms)
+		elseif cld_st == 429 or cld_tc == 429 then
+			push_item({ id = "claude", name = "Claude", state = "partial", label = cld_loc .. " · " .. i18n.translate("CAPTCHA") }, cld_ms)
+		else
+			push_item({ id = "claude", name = "Claude", state = "yes", label = cld_loc }, cld_ms)
+		end
+	elseif cld_tc > 0 or cld_st > 0 then
+		if cld_st == 403 or cld_tc == 403 then
+			push_item({ id = "claude", name = "Claude", state = "no", label = i18n.translate("Restricted") }, cld_ms)
+		elseif cld_st == 401 or cld_st == 200 or (cld_tc >= 200 and cld_tc < 400) then
+			push_item({ id = "claude", name = "Claude", state = "yes", label = i18n.translate("Unlocked") }, cld_ms)
+		else
+			push_item({ id = "claude", name = "Claude", state = "no", label = "HTTP " .. tostring(cld_st > 0 and cld_st or cld_tc) }, cld_ms)
+		end
+	else
+		push_item({ id = "claude", name = "Claude", state = "failed", label = i18n.translate("Timeout") }, nil)
+	end
+
+	-- 6. Gemini
+	-- Google officially supports Hong Kong (HK) & Macau (MO) on Gemini Web/App
+	-- (https://support.google.com/gemini/answer/13575153; only developer AI Studio / API excludes HK).
 	local gem = rf("gemini")
-	local gem_c, gem_u = gem:match("__PW_META__:(%d+):([^\r\n]*)")
-	gem_c = tonumber(gem_c) or 0
+	local gem_c, gem_u, gem_ms = parse_meta_url(gem)
 	local gem_iso3 = gem:match(',2,1,200,"([A-Z][A-Z][A-Z])"')
 	local gem_cc = gem_iso3 and (GEMINI_ISO3_TO_ISO2[gem_iso3] or gem_iso3) or nil
+	if not gem_cc and gem_u then
+		local gl_q = tostring(gem_u):match("[?&]gl=([A-Za-z][A-Za-z])")
+		if gl_q then gem_cc = gl_q:upper() end
+	end
 	local gem_u_low = tostring(gem_u or ""):lower()
-	local gem_blocked = { CN = true, HK = true, MO = true, RU = true, BY = true, IR = true, KP = true, CU = true, SY = true }
+	local gem_is_sorry = gem_u_low:find("google.com/sorry", 1, true) ~= nil or gem_u_low:find("/sorry/", 1, true) ~= nil or gem_c == 429
+	local gem_is_unavail = gem_u_low:find("/faq", 1, true) ~= nil
+		or gem_u_low:find("unsupported", 1, true) ~= nil
+		or gem_u_low:find("support.google.com", 1, true) ~= nil
+		or gem:find("unsupported_country", 1, true) ~= nil
+		or gem:find("not available in your country", 1, true) ~= nil
+	local gem_hard_blocked = { RU = true, BY = true, IR = true, KP = true, CU = true, SY = true }
 	if gem_c == 0 then
-		items[#items + 1] = { id = "gemini", name = "Gemini", state = "failed", label = i18n.translate("Timeout") }
-	elseif gem_c == 403 or gem_u_low:find("/faq", 1, true) or gem_u_low:find("unsupported", 1, true) or gem_u_low:find("support.google.com", 1, true) or (gem_cc and gem_blocked[gem_cc]) then
-		local glbl = (gem_cc and gem_blocked[gem_cc]) and (gem_cc .. " (" .. i18n.translate("Restricted") .. ")") or i18n.translate("Restricted")
-		items[#items + 1] = { id = "gemini", name = "Gemini", state = "no", label = glbl }
+		push_item({ id = "gemini", name = "Gemini", state = "failed", label = i18n.translate("Timeout") }, nil)
+	elseif gem_is_sorry then
+		push_item({
+			id = "gemini",
+			name = "Gemini",
+			state = "partial",
+			label = (gem_cc and (gem_cc .. " · ") or "") .. i18n.translate("CAPTCHA"),
+			tip = i18n.translate("Shared exit IP triggered Google human verification; signed-in browser sessions are usually unaffected."),
+		}, gem_ms)
+	elseif gem_cc == "CN" and gem_c >= 200 and gem_c < 400 then
+		push_item({
+			id = "gemini",
+			name = "Gemini",
+			state = "partial",
+			label = "CN · " .. i18n.translate("CN GeoIP"),
+			tip = i18n.translate("Exit IP is tagged as Mainland China in Google GeoIP: Gemini works when signed into a supported-region Google Account, while anonymous access is restricted."),
+		}, gem_ms)
+	elseif gem_c == 403 or gem_c == 451 or gem_is_unavail or (gem_cc and gem_hard_blocked[gem_cc]) then
+		local glbl = gem_cc and (gem_cc .. " (" .. i18n.translate("Restricted") .. ")") or i18n.translate("Restricted")
+		push_item({ id = "gemini", name = "Gemini", state = "no", label = glbl }, gem_ms)
 	elseif gem_c >= 200 and gem_c < 400 then
-		items[#items + 1] = { id = "gemini", name = "Gemini", state = "yes", label = gem_cc or i18n.translate("Unlocked") }
+		push_item({ id = "gemini", name = "Gemini", state = "yes", label = gem_cc or i18n.translate("Unlocked") }, gem_ms)
 	else
-		items[#items + 1] = { id = "gemini", name = "Gemini", state = "no", label = "HTTP " .. tostring(gem_c) }
+		push_item({ id = "gemini", name = "Gemini", state = "no", label = "HTTP " .. tostring(gem_c) }, gem_ms)
 	end
 
-	-- 6. TikTok
+	-- 7. TikTok
 	local tk_api = rf("tk_api")
 	local tk_web = rf("tk_web")
-	local tk_ac = tonumber(tk_api:match("__PW_META__:(%d+)")) or 0
+	local tk_ac, tk_ams = parse_meta_simple(tk_api)
 	local tk_reg = tk_api:match('"store_region"%s*:%s*"([A-Za-z][A-Za-z])"')
 	tk_reg = tk_reg and tk_reg:upper() or nil
-	local tk_wc, tk_wu = tk_web:match("^(%d+):(.*)$")
-	tk_wc = tonumber(tk_wc) or 0
+	local tk_wc, tk_wu, tk_wms = parse_meta_url(tk_web)
+	if tk_wc == 0 then
+		local c_old, u_old = tk_web:match("^(%d+):(.*)$")
+		if c_old then tk_wc, tk_wu = tonumber(c_old) or 0, u_old end
+	end
+	local tk_ms = tk_ams or tk_wms
 	local tk_wu_low = tostring(tk_wu or ""):lower()
 	local tk_ban_url = tk_wu_low:find("/notfound", 1, true) ~= nil
 	if tk_reg then
 		local tk_ban = (tk_reg == "CN" or tk_reg == "HK" or tk_reg == "IN") or tk_ban_url
-		items[#items + 1] = {
+		push_item({
 			id = "tiktok",
 			name = "TikTok",
 			state = tk_ban and "no" or "yes",
 			label = tk_ban and (tk_reg .. " (" .. i18n.translate("Restricted") .. ")") or tk_reg,
-		}
+		}, tk_ms)
 	elseif tk_ac > 0 or tk_wc > 0 then
 		if tk_ac == 403 or tk_wc == 403 or tk_ban_url then
-			items[#items + 1] = { id = "tiktok", name = "TikTok", state = "no", label = i18n.translate("Blocked") }
+			push_item({ id = "tiktok", name = "TikTok", state = "no", label = i18n.translate("Blocked") }, tk_ms)
 		elseif tk_wc >= 200 and tk_wc < 400 then
-			items[#items + 1] = { id = "tiktok", name = "TikTok", state = "yes", label = i18n.translate("Unlocked") }
+			push_item({ id = "tiktok", name = "TikTok", state = "yes", label = i18n.translate("Unlocked") }, tk_ms)
 		else
-			items[#items + 1] = { id = "tiktok", name = "TikTok", state = "no", label = "HTTP " .. tostring(tk_wc > 0 and tk_wc or tk_ac) }
+			push_item({ id = "tiktok", name = "TikTok", state = "no", label = "HTTP " .. tostring(tk_wc > 0 and tk_wc or tk_ac) }, tk_ms)
 		end
 	else
-		items[#items + 1] = { id = "tiktok", name = "TikTok", state = "failed", label = i18n.translate("Timeout") }
+		push_item({ id = "tiktok", name = "TikTok", state = "failed", label = i18n.translate("Timeout") }, nil)
 	end
 
 	luci.sys.call("rm -rf " .. util.shellquote(tmp_dir) .. " 2>/dev/null")
@@ -6613,15 +6757,14 @@ function delete_subscribe_quick()
 	uci:delete(c_config, id)
 	local removed_nodes = 0
 	if del_nodes and rmk ~= "" then
-		local to_del = {}
+		local to_del_map = {}
 		uci_foreach("nodes", function(nd)
 			if nd.group and nd.group:lower() == rmk:lower() then
-				to_del[#to_del + 1] = nd[".name"]
+				to_del_map[nd[".name"]] = true
 			end
 		end)
-		for _, nid in ipairs(to_del) do
-			uci:delete(c_config, nid)
-			removed_nodes = removed_nodes + 1
+		if next(to_del_map) then
+			removed_nodes = purge_nodes_and_cleanup_refs(to_del_map)
 		end
 	end
 	local changes_cnt = persist_uci_without_procd_reload()
@@ -6650,6 +6793,11 @@ function save_node_quick()
 
 	local proto = tostring(sec.protocol or "")
 	local is_virtual = (proto:find("^_") ~= nil)
+	local old_addr = tostring(sec.address or "")
+	local old_port = tostring(sec.port or "")
+	local old_cp = tostring(sec.chain_proxy or "")
+	local old_pre = tostring(sec.preproxy_node or "")
+	local old_to = tostring(sec.to_node or "")
 
 	uci_set(id, "remarks", remarks)
 	if group ~= "" then
@@ -6691,6 +6839,10 @@ function save_node_quick()
 			uci_set(id, "chain_proxy", "2")
 			uci_set(id, "to_node", to_id)
 			uci:delete(c_config, id, "preproxy_node")
+		elseif cp == "3" then
+			uci_set(id, "chain_proxy", "3")
+			uci:delete(c_config, id, "preproxy_node")
+			uci:delete(c_config, id, "to_node")
 		else
 			uci:delete(c_config, id, "chain_proxy")
 			uci:delete(c_config, id, "preproxy_node")
@@ -6698,17 +6850,45 @@ function save_node_quick()
 		end
 	end
 
+	local new_sec = uci_get(id) or {}
+	local conn_changed = (not is_virtual) and (
+		tostring(new_sec.address or "") ~= old_addr
+		or tostring(new_sec.port or "") ~= old_port
+		or tostring(new_sec.chain_proxy or "") ~= old_cp
+		or tostring(new_sec.preproxy_node or "") ~= old_pre
+		or tostring(new_sec.to_node or "") ~= old_to
+	)
+
 	local changes_cnt = persist_uci_without_procd_reload()
 
-	-- Check if this node is currently active in the running service; reload smoothly if connection params changed
+	-- Reload active service only when connection parameters actually changed on an active node
 	local in_use = false
-	if uci_get("@global[0]", "enabled") == "1" then
-		if uci_get("@global[0]", "node") == id or api.get_cache_var("ACL_GLOBAL_node") == id or api.get_cache_var("socks_failover") == id then
+	if conn_changed and uci_get("@global[0]", "enabled") == "1" then
+		local g_nid = uci_get("@global[0]", "node") or ""
+		if g_nid == id or api.get_cache_var("ACL_GLOBAL_node") == id or api.get_cache_var("socks_failover") == id then
 			in_use = true
 		end
-		uci_foreach("simple_shunt_rule", function(r)
-			if r.enabled ~= "0" and r.node == id then in_use = true end
-		end)
+		if not in_use and g_nid ~= "" then
+			local g_sec = uci_get(g_nid)
+			if g_sec and g_sec.protocol == "_shunt" and g_sec.default_node == id then
+				in_use = true
+			end
+		end
+		if not in_use then
+			uci_foreach("simple_shunt_rule", function(r)
+				if r.enabled ~= "0" and r.node == id then in_use = true end
+			end)
+		end
+		if not in_use then
+			uci_foreach("nodes", function(n)
+				if n.preproxy_node == id or n.to_node == id then in_use = true; return false end
+				if type(n.urltest_node) == "table" then
+					for _, u in ipairs(n.urltest_node) do
+						if u == id then in_use = true; return false end
+					end
+				end
+			end)
+		end
 	end
 	if in_use then
 		luci.sys.call("(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &")
