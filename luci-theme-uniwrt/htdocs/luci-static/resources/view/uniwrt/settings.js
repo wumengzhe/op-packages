@@ -129,15 +129,30 @@ return view.extend({
 		s.anonymous = true;
 
 		o = s.option(form.Flag, 'ota_check', _('Tell me about new versions'),
-			_('While LuCI is open, the router asks GitHub once a day for the newest UniWRT version and shows an update button in the header. Nothing is ever installed without your click.'));
+			_('Every day at 12 am the router looks for new versions of UniWRT (on GitHub) and OpenWrt (on openwrt.org), and shows an update button in the header when there is one. Nothing is ever installed without your click.'));
 		o.default = '1';
 		o.rmempty = false;
 
-		o = s.option(form.Button, '_ota', _('UniWRT version'),
-			_('Updates the edition and install type you have now, and keeps your settings.'));
+		o = s.option(form.Button, '_ota', _('UniWRT and OpenWrt'),
+			_('Look for new versions now.'));
 		o.inputtitle = _('Check for updates');
 		o.inputstyle = 'action';
 		o.onclick = function() { return ota.open(true); };
+
+		/* ---- Dev Logs ---- */
+		s = m.section(form.NamedSection, 'global', 'global', _('Dev Logs'));
+		s.anonymous = true;
+
+		o = s.option(form.Flag, 'devlog', _('Record speed and errors'),
+			_('Keeps page and request timings and errors in this browser, so you can create a report when something is slow or breaks (System, UniWRT Dev Logs). Adds no work for the router, and nothing is sent anywhere.'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.option(form.Button, '_devlogs', _('Recorded data'),
+			_('See the figures, and create and download a report.'));
+		o.inputtitle = _('Open Dev Logs');
+		o.inputstyle = 'action';
+		o.onclick = function() { window.location.href = L.url('admin/system/uniwrt-devlogs'); };
 
 		return m.render();
 	}

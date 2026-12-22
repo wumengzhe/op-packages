@@ -1052,3 +1052,255 @@ msgid "%d wired device shares a port, so its usage cannot be measured."
 msgid_plural "%d wired devices share a port, so their usage cannot be measured."
 msgstr[0] "%d dispositivo por cable comparte puerto, así que no se puede medir su uso."
 msgstr[1] "%d dispositivos por cable comparten puerto, así que no se puede medir su uso."
+
+msgid "%s → %s is available"
+msgstr "%s → %s disponible"
+
+msgid "Backup"
+msgstr "Copia de seguridad"
+
+msgid "Check now"
+msgstr "Comprobar ahora"
+
+msgid "Checked %s"
+msgstr "Comprobado: %s"
+
+msgid "Continue to upgrade"
+msgstr "Continuar con la actualización"
+
+msgid "Download a backup first, and leave “Keep settings” on; UniWRT then stays installed too."
+msgstr "Descarga antes una copia de seguridad y deja activado “Conservar ajustes”; así UniWRT también se conserva."
+
+msgid "Every day at 12 am the router looks for new versions of UniWRT (on GitHub) and OpenWrt (on openwrt.org), and shows an update button in the header when there is one. Nothing is ever installed without your click."
+msgstr "Cada día a las 12 de la noche el router busca versiones nuevas de UniWRT (en GitHub) y OpenWrt (en openwrt.org) y muestra un botón de actualización en la cabecera cuando hay alguna. Nunca se instala nada sin que hagas clic."
+
+msgid "Install upgrade tool"
+msgstr "Instalar la herramienta"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Look for new versions now."
+msgstr "Buscar versiones nuevas ahora."
+
+msgid "Maintenance release: fixes for the version you run"
+msgstr "Versión de mantenimiento: correcciones para la versión que usas"
+
+msgid "Never cut the power while it is flashing: that can leave the router unusable."
+msgstr "No cortes nunca la corriente mientras se graba: el router puede quedar inutilizable."
+
+msgid "New release series: bigger changes"
+msgstr "Serie nueva: cambios mayores"
+
+msgid "Not checked yet."
+msgstr "Aún no se ha comprobado."
+
+msgid "OpenWrt %s has no firmware for this model (%s)."
+msgstr "OpenWrt %s no tiene firmware para este modelo (%s)."
+
+msgid "OpenWrt update"
+msgstr "Actualización de OpenWrt"
+
+msgid "Read the release notes: a new series can need changes to your settings or packages."
+msgstr "Lee las notas de la versión: una serie nueva puede requerir cambios en tus ajustes o paquetes."
+
+msgid "The next page is OpenWrt's own Attended Sysupgrade. It builds a firmware with your packages and asks once more before anything is installed."
+msgstr "La página siguiente es Attended Sysupgrade, de OpenWrt. Crea un firmware con tus paquetes y vuelve a preguntar antes de instalar nada."
+
+msgid "The router restarts, and your network and internet are down for a few minutes."
+msgstr "El router se reinicia y te quedas sin red ni internet unos minutos."
+
+msgid "This UniWRT version is not tested with OpenWrt %s (tested with: %s). Wait for a UniWRT update first."
+msgstr "Esta versión de UniWRT no está probada con OpenWrt %s (probada con: %s). Espera antes a una actualización de UniWRT."
+
+msgid "This needs OpenWrt's own upgrade tool, luci-app-attendedsysupgrade, which is not installed. Install it on the next page, then come back here."
+msgstr "Hace falta la herramienta de OpenWrt luci-app-attendedsysupgrade, que no está instalada. Instálala en la página siguiente y vuelve aquí."
+
+msgid "This replaces the router's firmware"
+msgstr "Esto reemplaza el firmware del router"
+
+msgid "UniWRT and OpenWrt"
+msgstr "UniWRT y OpenWrt"
+
+msgid "UniWRT is installed as a package, which OpenWrt's build server does not know, so the firmware request would fail. Run the UniWRT installer over SSH once to switch to the standalone install."
+msgstr "UniWRT está instalado como paquete, que el servidor de OpenWrt no conoce, así que la petición de firmware fallaría. Ejecuta el instalador de UniWRT por SSH una vez para pasar a la instalación independiente."
+
+msgid "Update OpenWrt"
+msgstr "Actualizar OpenWrt"
+
+msgid "Update UniWRT"
+msgstr "Actualizar UniWRT"
+
+msgid "Update available: %s"
+msgstr "Actualización disponible: %s"
+
+msgid "Update to %s"
+msgstr "Actualizar a %s"
+
+msgid "You have %s."
+msgstr "Tienes %s."
+
+msgid "automatic checks are off"
+msgstr "comprobación automática desactivada"
+
+msgid "checks every day at 12 am"
+msgstr "comprueba cada día a las 12 de la noche"
+
+msgid "could not check"
+msgstr "no se pudo comprobar"
+
+msgid "development build, not checked"
+msgstr "versión de desarrollo, no se comprueba"
+
+msgid "not checked yet"
+msgstr "aún sin comprobar"
+
+msgid "up to date"
+msgstr "al día"
+
+msgid "Dev Logs"
+msgstr "Registros de desarrollo"
+
+msgid "How fast and stable UniWRT runs on this router, recorded in this browser while you use LuCI. Nothing is sent anywhere: if something is slow or breaks, create a report, look through it, and attach it to a GitHub issue."
+msgstr "La velocidad y estabilidad de UniWRT en este router, registradas en este navegador mientras usas LuCI. No se envía nada: si algo va lento o falla, crea un informe, revísalo y adjúntalo a una incidencia de GitHub."
+
+msgid "Recording is switched off in the UniWRT settings."
+msgstr "El registro está desactivado en los ajustes de UniWRT."
+
+msgid "Create report"
+msgstr "Crear informe"
+
+msgid "Run speed test"
+msgstr "Prueba de velocidad"
+
+msgid "Stop detailed recording"
+msgstr "Detener el registro detallado"
+
+msgid "Record in detail for 24 hours"
+msgstr "Registro detallado durante 24 horas"
+
+msgid "Clear"
+msgstr "Borrar"
+
+msgid "Recording every request, frame rate and memory use."
+msgstr "Registrando cada petición, los fotogramas y el uso de memoria."
+
+msgid "Recording totals, errors and anything slow."
+msgstr "Registrando totales, errores y todo lo que va lento."
+
+msgid "Since %s"
+msgstr "Desde %s"
+
+msgid "Slowest page"
+msgstr "Página más lenta"
+
+msgid "Slowest request"
+msgstr "Petición más lenta"
+
+msgid "Freezes"
+msgstr "Bloqueos"
+
+msgid "page did not react for 0.2 s or more"
+msgstr "la página no respondió durante 0,2 s o más"
+
+msgid "router: CPU %s, memory %s on average"
+msgstr "router: CPU %s, memoria %s de media"
+
+msgid "Speed test"
+msgstr "Prueba de velocidad"
+
+msgid "What"
+msgstr "Qué"
+
+msgid "Typical"
+msgstr "Típico"
+
+msgid "Slowest"
+msgstr "Más lento"
+
+msgid "Pages"
+msgstr "Páginas"
+
+msgid "Page"
+msgstr "Página"
+
+msgid "Opened"
+msgstr "Abierta"
+
+msgid "Router answered"
+msgstr "Respuesta del router"
+
+msgid "Ready on average"
+msgstr "Lista de media"
+
+msgid "Nothing recorded yet."
+msgstr "Aún no hay nada registrado."
+
+msgid "Requests to the router"
+msgstr "Peticiones al router"
+
+msgid "Request"
+msgstr "Petición"
+
+msgid "Count"
+msgstr "Cantidad"
+
+msgid "Average"
+msgstr "Media"
+
+msgid "Latest events"
+msgstr "Últimos eventos"
+
+msgid "Time"
+msgstr "Hora"
+
+msgid "Duration"
+msgstr "Duración"
+
+msgid "Web server (small file)"
+msgstr "Servidor web (archivo pequeño)"
+
+msgid "Simple request (system.info)"
+msgstr "Petición simple (system.info)"
+
+msgid "File read (/proc/stat)"
+msgstr "Lectura de archivo (/proc/stat)"
+
+msgid "Heavy request (network devices)"
+msgstr "Petición pesada (dispositivos de red)"
+
+msgid "Report"
+msgstr "Informe"
+
+msgid "This is everything the report contains. Addresses, Wi-Fi names, device names and the hostname are replaced, and passwords are never included. Please still look through it before sharing: GitHub issues are public."
+msgstr "Esto es todo lo que contiene el informe. Las direcciones, nombres de Wi-Fi, nombres de dispositivos y el nombre del router se sustituyen, y nunca se incluyen contraseñas. Aun así, revísalo antes de compartirlo: las incidencias de GitHub son públicas."
+
+msgid "To report a problem: download the file, open the issue page, and drop the file into it."
+msgstr "Para informar de un problema: descarga el archivo, abre la página de incidencias y arrastra el archivo a ella."
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Open issue page"
+msgstr "Abrir página de incidencias"
+
+msgid "Record speed and errors"
+msgstr "Registrar velocidad y errores"
+
+msgid "Keeps page and request timings and errors in this browser, so you can create a report when something is slow or breaks (System, UniWRT Dev Logs). Adds no work for the router, and nothing is sent anywhere."
+msgstr "Guarda en este navegador los tiempos de páginas y peticiones y los errores, para que puedas crear un informe cuando algo vaya lento o falle (Sistema, UniWRT Dev Logs). No añade trabajo al router y no se envía nada."
+
+msgid "UniWRT Dev Logs"
+msgstr "Registros de UniWRT"
+
+msgid "Recorded data"
+msgstr "Datos registrados"
+
+msgid "See the figures, and create and download a report."
+msgstr "Consulta las cifras y crea y descarga un informe."
+
+msgid "Open Dev Logs"
+msgstr "Abrir Dev Logs"

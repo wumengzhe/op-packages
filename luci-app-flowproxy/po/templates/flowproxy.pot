@@ -283,3 +283,51 @@ msgstr ""
 msgid "running - degraded direct fallback"
 msgstr ""
 
+msgid "port 53 hijack"
+msgstr ""
+
+msgid "Hijack LAN DNS port 53"
+msgstr ""
+
+msgid "IPv6 Handling"
+msgstr ""
+
+msgid "Do not modify IPv6"
+msgstr ""
+
+msgid "Filter AAAA DNS responses"
+msgstr ""
+
+msgid "Reject public IPv6 forwarding and filter AAAA"
+msgstr ""
+
+msgid "Probe proxy DNS service"
+msgstr ""
+
+msgid "Enable scheduled update"
+msgstr ""
+
+msgid "Update schedule"
+msgstr ""
+
+msgid "Standard 5-field cron expression. Takes effect after Save & Apply."
+msgstr ""
+
+msgid "Every Monday 04:00"
+msgstr ""
+
+msgid "Every day 04:00"
+msgstr ""
+
+msgid "Every Sunday 03:30"
+msgstr ""
+
+msgid "Monthly on day 1 04:00"
+msgstr ""
+
+msgid "Invalid cron expression"
+msgstr ""
+
+msgid "Updated successfully and reloaded rules."
+msgstr ""
+
