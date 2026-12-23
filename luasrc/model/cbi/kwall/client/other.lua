@@ -1068,10 +1068,8 @@ end
 
 m:appendTemplate("/global/footer", {
 	total_ram_mb = total_ram_mb,
-	
 	active_socks_count = active_socks_count,
 })
-m:appendTemplate("/cbi/sortable", {sectiontype = s_acl.sectiontype})
 m:appendTemplate("/cbi/sortable", {sectiontype = s2.sectiontype})
 
 return api.return_map(m)
