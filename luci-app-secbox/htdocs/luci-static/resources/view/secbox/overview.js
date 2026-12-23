@@ -8,7 +8,7 @@
 
 const callSecboxStatus = rpc.declare({ object: 'luci.secbox', method: 'status', expect: {} });
 const callSecboxStart = rpc.declare({ object: 'luci.secbox', method: 'start', expect: {} });
-const callSecboxStop = rpc.declare({ object: 'luci.secbox', method: 'stop', expect: {} });
+const callSecboxStop = rpc.declare({ object: 'luci.secbox', method: 'stop', params: ['disable'], expect: {} });
 const callSecboxReload = rpc.declare({ object: 'luci.secbox', method: 'reload_local', expect: {} });
 
 if (!document.getElementById('secbox-theme-css')) {
@@ -16,19 +16,19 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26121'
+		'href': L.resource('view/secbox/custom.css') + '?v=26124'
 	}));
 }
 
 function showInlineNotice(type, message) {
 	const slot = document.getElementById('secbox-notice-slot');
 	if (!slot) return;
-	const cls = type === 'ok' ? 'secbox-note secbox-note-ok'
+	const cls = (type === 'ok' ? 'secbox-note secbox-note-ok'
 		: type === 'warn' ? 'secbox-note secbox-note-warn'
 		: type === 'err' ? 'secbox-note secbox-note-err'
-		: 'secbox-note';
+		: 'secbox-note');
 	dom.content(slot, [
-		E('div', { 'class': cls }, [
+		E('div', { 'class': cls, 'style': 'margin: 8px 0 0 0;' }, [
 			E('span', {}, [message]),
 			E('button', {
 				'type': 'button',
@@ -45,22 +45,15 @@ function showInlineNotice(type, message) {
 function handleToggleService(enable, onDone) {
 	const title = enable ? _('Enabling and starting SecBox service...') : _('Stopping and disabling SecBox service...');
 	ui.showIndicator('secbox-action', title);
-	return uci.load('secbox').then(function () {
-		uci.set('secbox', 'global', 'ban_enabled', enable ? '1' : '0');
-		return uci.save();
+	return (enable ? callSecboxStart() : callSecboxStop(true)).then(function (res) {
+		uci.unload('secbox');
+		return uci.load('secbox').catch(function () { return 0; }).then(function () {
+			return res;
+		});
 	}).then(function () {
-		return uci.apply();
-	}).then(function () {
-		return enable ? callSecboxStart() : callSecboxStop();
-	}).then(function (res) {
 		ui.hideIndicator('secbox-action');
-		if (!enable) {
-			showInlineNotice('info', _('SecBox service stopped and disabled.'));
-		} else if (res && res.status === 'waiting_wan') {
-			showInlineNotice('warn', _('SecBox service is enabled and will start automatically once WAN is connected.'));
-		} else {
-			showInlineNotice('ok', _('SecBox service enabled and started.'));
-		}
+		const slot = document.getElementById('secbox-notice-slot');
+		if (slot) dom.content(slot, []);
 		if (typeof onDone === 'function') {
 			return onDone();
 		}
@@ -86,15 +79,6 @@ function parsePairs(text) {
 	return pairs;
 }
 
-function pickValue(pairs, key) {
-	for (let i = 0; i < pairs.length; i++) {
-		if (pairs[i][0] === key) {
-			return pairs[i][1];
-		}
-	}
-	return '-';
-}
-
 function expandPairs(pairs) {
 	const result = [];
 	pairs.forEach(function (pair) {
@@ -118,54 +102,6 @@ function expandPairs(pairs) {
 	return result;
 }
 
-function flagChips(text) {
-	const pairs = expandPairs(parsePairs(text)).filter(p => p[0]);
-	if (!pairs.length) {
-		return [E('span', { 'class': 'secbox-muted' }, [_('No runtime flags')])];
-	}
-	return [E('div', { 'style': 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center;' }, pairs.map(function (flag) {
-		const on = flag[1] === '\u2714';
-		return E('span', {
-			'class': on ? 'secbox-pill secbox-pill-ok' : 'secbox-pill secbox-pill-muted',
-			'style': 'margin: 0;'
-		}, [
-			(on ? '\u2714 ' : '\u2718 ') + flag[0]
-		]);
-	}))];
-}
-
-function feedChips(feeds) {
-	const chips = (Array.isArray(feeds) ? feeds : []).filter(f => f && f !== '-');
-	if (!chips.length) {
-		return [E('span', { 'class': 'secbox-muted' }, [_('No active feeds')])];
-	}
-	return [E('div', { 'style': 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center;' }, chips.map(function (feed) {
-		return E('span', {
-			'class': 'secbox-pill secbox-pill-info',
-			'style': 'margin: 0;'
-		}, [feed]);
-	}))];
-}
-
-function sysPairs(text) {
-	let plain = 0;
-	return parsePairs(text).filter(function (pair) {
-		return pair[0] || ++plain === 1;
-	});
-}
-
-function splitCount(text) {
-	const value = text || '';
-	const idx = value.indexOf(' (');
-	if (idx < 0) {
-		return { 'count': value || '-', 'detail': '-' };
-	}
-	return {
-		'count': value.substring(0, idx) || '-',
-		'detail': value.substring(idx + 2).replace(/\)$/, '') || '-'
-	};
-}
-
 function splitUplinks(list) {
 	const v4 = [], v6 = [];
 	(Array.isArray(list) ? list : []).forEach(function (addr) {
@@ -179,37 +115,12 @@ function splitUplinks(list) {
 	};
 }
 
-const keyMap = {
-	'ver': _('NFT Version'),
-	'table': _('Table'),
-	'priority': _('Priority'),
-	'policy': _('Policy'),
-	'loglevel': _('NFT Log Level'),
-	'expiry': _('Set Expiry'),
-	'proto 4': _('IPv4 Protocol'),
-	'proto 6': _('IPv6 Protocol'),
-	'limit icmp': _('ICMP Limit'),
-	'limit syn': _('SYN Limit'),
-	'limit udp': _('UDP Limit'),
-	'loglimit rate': _('Log Rate Limit'),
-	'loglimit burst': _('Log Burst Limit'),
-	'cores': _('CPU Cores'),
-	'log': _('Log Service'),
-	'fetch': _('Download Tool'),
-	'wan-dev': _('WAN Device'),
-	'wan-if': _('WAN Interface'),
-	'vlan-allow': _('Allowed VLAN'),
-	'vlan-block': _('Blocked VLAN'),
-	'uplink IPv4': _('Uplink IPv4'),
-	'uplink IPv6': _('Uplink IPv6')
-};
-
 const stateMap = {
 	'active': _('Running (active)'),
 	'processing': _('Processing...'),
-	'waiting_wan': _('Waiting for WAN connection...'),
+	'waiting_wan': _('Waiting for WAN'),
 	'disabled': _('Disabled'),
-	'error': _('Not Ready (Check Logs)'),
+	'error': _('Not Ready'),
 	'stopped': _('Stopped'),
 	'not running': _('Not Running')
 };
@@ -243,12 +154,6 @@ return view.extend({
 			return items.length ? items.join(', ') : '-';
 		};
 
-		const emptyTableRow = msg => [
-			E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
-				E('td', { 'colspan': 2, 'class': 'td cbi-section-table-cell', 'style': 'text-align: left !important; color: #64748b;' }, [msg])
-			])
-		];
-
 		const applyRuntime = function (info) {
 			const toggleBtn = viewNode ? viewNode.querySelector('#btn-toggle-service') : document.getElementById('btn-toggle-service');
 			const dotEl = viewNode ? viewNode.querySelector('#status-dot') : document.getElementById('status-dot');
@@ -268,7 +173,7 @@ return view.extend({
 			currentRunning = isRunning || waitingForWan;
 
 			const statusLabel = waitingForWan
-				? _('Waiting for WAN connection...')
+				? _('Waiting for WAN')
 				: (isDisabledError ? _('Disabled') : (stateMap[rawState] || rawState));
 			setText('state_text', statusLabel);
 
@@ -328,7 +233,6 @@ return view.extend({
 				}
 			}
 
-			const runPairs = parsePairs(info?.last_run);
 			const allowCnt = (info && typeof info.allow_count === 'number') ? info.allow_count : 0;
 			const blockCnt = (info && typeof info.block_count === 'number') ? info.block_count : 0;
 			const allowDom = (info && typeof info.allow_domains === 'number') ? info.allow_domains : 0;
@@ -336,13 +240,13 @@ return view.extend({
 			const allowActive = (info && typeof info.allow_active === 'number') ? info.allow_active : 0;
 			const blockActive = (info && typeof info.block_active === 'number') ? info.block_active : 0;
 
-			setText('allow_count', String(allowCnt));
+			setText('allow_count', String(rawState === 'active' ? allowActive : allowCnt));
 			const allowSubParts = [];
 			if (allowDom > 0) allowSubParts.push(_('%d dynamic').format(allowDom));
 			allowSubParts.push(rawState === 'active' ? _('%d active in firewall').format(allowActive) : _('Not loaded'));
 			setText('allow_sub', allowSubParts.join(' · '));
 
-			setText('block_count', String(blockCnt));
+			setText('block_count', String(rawState === 'active' ? blockActive : blockCnt));
 			const blockSubParts = [];
 			if (blockDom > 0) blockSubParts.push(_('%d dynamic').format(blockDom));
 			blockSubParts.push(rawState === 'active' ? _('%d active in firewall').format(blockActive) : _('Not loaded'));
@@ -361,6 +265,65 @@ return view.extend({
 			const wanCombined = (wanIfStr !== '-' && wanDevStr !== '-')
 				? `${wanIfStr} (${wanDevStr})`
 				: (wanIfStr !== '-' ? wanIfStr : wanDevStr);
+
+			// Update persistent status health banner
+			const healthEl = viewNode ? viewNode.querySelector('#secbox-health-banner') : document.getElementById('secbox-health-banner');
+			if (healthEl) {
+				let hCls = 'secbox-note secbox-note-muted secbox-health-banner';
+				let dCls = 'secbox-dot secbox-dot-muted';
+				let hMsg = _('SecBox protection is stopped. Click "Start Service" above to enable live firewall protection.');
+
+				if (!info) {
+					hCls = 'secbox-note secbox-note-err secbox-health-banner';
+					dCls = 'secbox-dot secbox-dot-err';
+					hMsg = _('SecBox daemon is unreachable. Please check system service status or view Processing Logs.');
+				} else if ((rawState === 'error' && !isDisabledError) || info.last_error) {
+					hCls = 'secbox-note secbox-note-err secbox-health-banner';
+					dCls = 'secbox-dot secbox-dot-err';
+					hMsg = (info.last_error === 'failed to initialize inet secbox nftables table')
+						? _('Error: failed to initialize nftables firewall rules. Please check configuration and Processing Logs.')
+						: _('Error: %s (see Processing Logs for details).').format(info.last_error || rawState);
+				} else if (waitingForWan) {
+					hCls = 'secbox-note secbox-note-warn secbox-health-banner';
+					dCls = 'secbox-dot secbox-dot-warn';
+					hMsg = _('Warning: waiting for an active WAN interface connection. Rules will activate automatically once online.');
+				} else if (rawState === 'processing' || info.fetch_running) {
+					hCls = 'secbox-note secbox-note-warn secbox-health-banner';
+					dCls = 'secbox-dot secbox-dot-warn';
+					hMsg = _('Updating threat feeds and firewall rules in background, please wait...');
+				} else if (info.last_warning) {
+					hCls = 'secbox-note secbox-note-warn secbox-health-banner';
+					dCls = 'secbox-dot secbox-dot-warn';
+					hMsg = _('Warning: %s').format(info.last_warning);
+				} else if (rawState === 'active') {
+					const v4On = uci.get('secbox', 'global', 'ban_protov4') === '1';
+					const v6On = uci.get('secbox', 'global', 'ban_protov6') === '1';
+					if (noWanUplink) {
+						hCls = 'secbox-note secbox-note-warn secbox-health-banner';
+						dCls = 'secbox-dot secbox-dot-warn';
+						hMsg = _('Warning: protection is active, but no WAN uplink IP was detected yet.');
+					} else if (!v4On && !v6On && uci.get('secbox', 'global', 'ban_autodetect') !== '1') {
+						hCls = 'secbox-note secbox-note-warn secbox-health-banner';
+						dCls = 'secbox-dot secbox-dot-warn';
+						hMsg = _('Warning: both IPv4 and IPv6 protection are unchecked in Settings.');
+					} else if (isAllowOnly && allowActive === 0) {
+						hCls = 'secbox-note secbox-note-warn secbox-health-banner';
+						dCls = 'secbox-dot secbox-dot-warn';
+						hMsg = _('Warning: Allowlist-Only mode is enabled with 0 active allowlist rules.');
+					} else {
+						hCls = 'secbox-note secbox-note-ok secbox-health-banner';
+						dCls = 'secbox-dot secbox-dot-ok';
+						hMsg = _('SecBox firewall is running normally (%s) — protecting %s with no issues detected.')
+							.format(isAllowOnly ? _('Allowlist-Only Mode') : _('Standard Block Mode'), wanCombined !== '-' ? wanCombined : _('WAN'));
+					}
+				}
+				healthEl.className = hCls;
+				dom.content(healthEl, [
+					E('span', { 'class': dCls }),
+					E('span', {}, [hMsg])
+				]);
+			}
+
 			setNodes('wan_if', wanCombined !== '-' ? [E('span', { 'class': 'secbox-mono' }, [wanCombined])] : [E('span', { 'class': 'secbox-muted' }, [_('Not detected')])]);
 			setNodes('uplink4', uplinks.v4 !== '-' ? [E('span', { 'class': 'secbox-mono' }, [uplinks.v4])] : [E('span', { 'class': 'secbox-muted' }, [_('No IPv4 uplink')])]);
 			setNodes('uplink6', uplinks.v6 !== '-' ? [E('span', { 'class': 'secbox-mono' }, [uplinks.v6])] : [E('span', { 'class': 'secbox-muted' }, [_('No IPv6 uplink')])]);
@@ -433,8 +396,6 @@ return view.extend({
 				E('td', { 'class': 'td cbi-section-table-cell op-col-val' }, [row[1]])
 			]));
 			setNodes('sys_tbody', sysNodes);
-
-			setNodes('feeds_container', feedChips(info?.active_feeds));
 		};
 
 		/*
@@ -565,6 +526,10 @@ return view.extend({
 					])
 				]),
 
+				E('div', { 'id': 'secbox-health-banner', 'class': 'secbox-note secbox-note-muted secbox-health-banner' }, [
+					E('span', { 'class': 'secbox-dot secbox-dot-muted' }),
+					E('span', {}, [_('Checking SecBox service health...')])
+				]),
 				E('div', { 'id': 'secbox-notice-slot' })
 			]),
 

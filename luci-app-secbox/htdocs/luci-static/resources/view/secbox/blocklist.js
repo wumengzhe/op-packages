@@ -10,24 +10,60 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26121'
+		'href': L.resource('view/secbox/custom.css') + '?v=26124'
 	}));
 }
 
 const callListRules = rpc.declare({ object: 'luci.secbox', method: 'list_rules', params: ['list', 'kind', 'page', 'limit', 'search'], expect: {} });
-const callAddRule = rpc.declare({ object: 'luci-secbox', method: 'add_rule', params: ['list', 'value', 'comment'], expect: {} });
+const callAddRule = rpc.declare({ object: 'luci.secbox', method: 'add_rule', params: ['list', 'value', 'comment'], expect: {} });
 const callDelRule = rpc.declare({ object: 'luci.secbox', method: 'del_rule', params: ['list', 'value'], expect: {} });
 const callRefreshDdns = rpc.declare({ object: 'luci.secbox', method: 'refresh_ddns', expect: {} });
 
 const ipv4Regex = /^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
 const cidrRegex = /^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\/([0-9]|[12][0-9]|3[0-2]))$/;
-const ipv6Regex = /^([0-9a-fA-F]{1,4}:){1,7}[0-9a-fA-F]{1,4}(\/([0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))?$|^::1$|^([0-9a-fA-F]{1,4}:){1,7}:(\/([0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))?$/;
 const macRegex = /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/;
 const domainRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
 
+function isValidIpv6(token) {
+	const parts = token.split('/');
+	if (parts.length > 2) return false;
+	const addr = parts[0];
+	if (parts.length === 2) {
+		if (!/^(?:0|[1-9][0-9]?|1[01][0-9]|12[0-8])$/.test(parts[1])) return false;
+	}
+	if (!addr || !addr.includes(':') || !/^[0-9a-fA-F:]+$/.test(addr)) return false;
+	const doubleColons = addr.match(/::/g);
+	if (doubleColons && doubleColons.length > 1) return false;
+	if (addr.includes(':::')) return false;
+	const halves = addr.split('::');
+	const left = halves[0] ? halves[0].split(':') : [];
+	const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+	const groups = left.concat(right);
+	if (groups.some(g => !/^[0-9a-fA-F]{1,4}$/.test(g))) return false;
+	return halves.length === 2 ? groups.length <= 7 : groups.length === 8;
+}
+
 function isValidRule(token) {
 	return macRegex.test(token) || cidrRegex.test(token) || ipv4Regex.test(token) ||
-		ipv6Regex.test(token) || domainRegex.test(token);
+		isValidIpv6(token) || domainRegex.test(token);
+}
+
+function fmtGeoText(geo) {
+	if (!geo) return '';
+	const parts = [];
+	if (geo.country) parts.push(geo.country);
+	if (geo.city && geo.city !== geo.country) parts.push(geo.city);
+	if (!parts.length && geo.code) parts.push(geo.code);
+	return parts.join(' · ');
+}
+
+function geoBadge(geo) {
+	const text = fmtGeoText(geo);
+	if (!text) return '';
+	return E('span', {
+		'class': 'secbox-pill secbox-pill-muted',
+		'style': 'margin: 0 0 0 8px; font-weight: 400; font-size: 11.5px;'
+	}, [text]);
 }
 
 return view.extend({
@@ -128,9 +164,15 @@ return view.extend({
 					let ips = Array.isArray(item.resolved)
 						? item.resolved
 						: [].concat(item.resolved?.v4 || [], item.resolved?.v6 || []);
+					let geoMap = self.ddnsData.geo_map || {};
 					let ipEl = ips.length
 						? E('div', { 'style': 'display: flex; flex-wrap: wrap; gap: 4px;' },
-							ips.map(ip => E('span', { 'class': 'secbox-pill secbox-pill-err secbox-mono', 'style': 'font-size: 11px;' }, [ip])))
+							ips.map(ip => {
+								const gTxt = fmtGeoText(geoMap[ip]);
+								return E('span', { 'class': 'secbox-pill secbox-pill-err secbox-mono', 'style': 'font-size: 11px;' }, [
+									gTxt ? `${ip} (${gTxt})` : ip
+								]);
+							}))
 						: E('span', { 'class': 'secbox-pill secbox-pill-muted', 'style': 'font-size: 11px;' }, [_('Pending resolution...')]);
 
 					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
@@ -252,7 +294,10 @@ return view.extend({
 			} else {
 				items.forEach(function (item, idx) {
 					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
-						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [item.value]),
+						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
+							E('span', {}, [item.value]),
+							geoBadge(item.geo)
+						]),
 						E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [item.comment || '-']),
 						E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
 							E('button', {
@@ -338,7 +383,10 @@ return view.extend({
 			];
 			autoList.forEach(function (item, idx) {
 				rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
-					E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [item.value]),
+					E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
+						E('span', {}, [item.value]),
+						geoBadge(item.geo)
+					]),
 					E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [fmtRemaining(item.remaining_secs)]),
 					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
 						E('button', {

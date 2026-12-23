@@ -15,7 +15,7 @@ PKG_NAME:=luci-theme-uniwrt
 PKG_VERSION:=$(shell cat $(CURDIR)/ucode/template/themes/uniwrt/version | tr -d '[:space:]')
 # CI may pass THEME_RELEASE (e.g. the run number) for unique nightly builds;
 # falls back to 1 for normal/local builds.
-PKG_RELEASE:=10
+PKG_RELEASE:=11
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=ox1d3x3 <https://github.com/ox1d3x3>
 
@@ -23,8 +23,6 @@ PKG_MAINTAINER:=ox1d3x3 <https://github.com/ox1d3x3>
 # multi-stop gradients, custom properties). Disable it so our committed,
 # pre-built CSS reaches the device byte-for-byte.
 CONFIG_LUCI_CSSTIDY:=
-
-include $(TOPDIR)/feeds/luci/luci.mk
 
 define Package/luci-theme-uniwrt/conffiles
 /etc/config/uniwrt
@@ -43,14 +41,19 @@ endef
 
 define Package/luci-theme-uniwrt/postrm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || {
-	uci -q batch <<-EOF
-		delete luci.themes.UniWRT
-		commit luci
-	EOF
+# opkg runs this for an update too, where the theme stays
+[ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || {
+	uci -q delete luci.themes.UniWRT
+	[ "$$(uci -q get luci.main.mediaurlbase)" != /luci-static/uniwrt ] || uci -q set luci.main.mediaurlbase=/luci-static/bootstrap
+	uci -q commit luci
 	rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
 }
 exit 0
 endef
+
+# luci.mk builds the package at its very end: everything the package should have
+# must be defined above this line, or it is silently left out
+# (scripts/check-packages.py makes sure of it).
+include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature
