@@ -18,6 +18,7 @@ local has_masque_tag = sb_tags:find("with_masque", 1, true) ~= nil
 local has_sudoku_tag = sb_tags:find("with_sudoku", 1, true) ~= nil
 local has_trusttunnel_tag = sb_tags:find("with_trusttunnel", 1, true) ~= nil
 local has_mieru_tag = is_sb_extended and (not sb_tags:find("kwall_slim", 1, true) or sb_tags:find("with_mieru", 1, true) ~= nil)
+local has_sdns_tag = api.singbox_has_sdns(sb_tags)
 local has_ssh_tag = (not sb_tags:find("kwall_slim", 1, true) or sb_tags:find("with_ssh", 1, true) ~= nil)
 
 local NO_RUN = nil
@@ -687,6 +688,60 @@ local function build_masque_extended_tls(node, fragment_flag, record_fragment_fl
 	return next(t) and t or nil
 end
 
+local DEFAULT_REALM_STUN_SERVERS = {
+	"stun.sip.us:3478",
+	"stun.nextcloud.com:3478",
+	"global.stun.twilio.com:3478",
+}
+
+local function normalize_realm_stun_servers(primary, fallback)
+	local src = primary
+	if not src or (type(src) == "table" and #src == 0) or (type(src) == "string" and api.trim(src) == "") then
+		src = fallback
+	end
+	local out = {}
+	if type(src) == "table" then
+		for _, item in ipairs(src) do
+			for tok in tostring(item or ""):gmatch("[^,%s]+") do
+				tok = api.trim(tok)
+				if tok ~= "" then out[#out + 1] = tok end
+			end
+		end
+	elseif type(src) == "string" then
+		for tok in src:gmatch("[^,%s]+") do
+			tok = api.trim(tok)
+			if tok ~= "" then out[#out + 1] = tok end
+		end
+	end
+	if #out == 0 then
+		return api.clone(DEFAULT_REALM_STUN_SERVERS)
+	end
+	return out
+end
+
+local function normalize_wg_prefixes(raw)
+	if not raw then return nil end
+	local items = (type(raw) == "table") and raw or { raw }
+	local out = {}
+	for _, entry in ipairs(items) do
+		for tok in tostring(entry or ""):gmatch("[^,%s]+") do
+			tok = api.trim(tok):gsub("^%[", ""):gsub("%]$", "")
+			if tok ~= "" then
+				if tok:find("/", 1, true) then
+					out[#out + 1] = tok
+				elseif api.datatypes.ip4addr(tok) then
+					out[#out + 1] = tok .. "/32"
+				elseif api.datatypes.ip6addr(tok) then
+					out[#out + 1] = tok .. "/128"
+				else
+					out[#out + 1] = tok
+				end
+			end
+		end
+	end
+	return (#out > 0) and out or nil
+end
+
 local function parse_mieru_port_ranges(raw)
 	local out = {}
 	for item in tostring(raw or ""):gmatch("[^,%s]+") do
@@ -756,7 +811,7 @@ function extract_endpoints(outbounds_tbl, endpoints_tbl)
 				system = value.system_interface,
 				name = value.interface_name,
 				mtu = value.mtu,
-				address = value.local_address,
+				address = normalize_wg_prefixes(value.local_address),
 				private_key = value.private_key,
 				preallocated_buffers_per_pool = (is_sb_extended and not NO_RUN) and wg_pool_buffers or nil,
 				amnezia = is_sb_extended and value.amnezia or nil,
@@ -806,7 +861,7 @@ function extract_endpoints(outbounds_tbl, endpoints_tbl)
 	return endpoints_tbl
 end
 
-local function add_ech_dns(dns, outbounds, direct_detour)
+function add_ech_dns(dns, outbounds, direct_detour)
 	local domains, seen = {}, {}
 	for _, outbound in ipairs(outbounds) do
 		local tls = outbound.tls
@@ -1231,11 +1286,11 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			}
 		end
 
-		if node.transport == "xhttp" then
+		if node.transport == "xhttp" and is_sb_extended then
 			v2ray_transport = build_xhttp_transport(node, tls)
 		end
 
-		if node.transport == "mkcp" then
+		if node.transport == "mkcp" and is_sb_extended then
 			local hdr_type = (node.mkcp_guise and node.mkcp_guise ~= "" and node.mkcp_guise ~= "none" and node.mkcp_guise ~= "dns") and node.mkcp_guise or nil
 			v2ray_transport = {
 				type = "mkcp",
@@ -1495,10 +1550,11 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				up_mbps = (node.hysteria2_up_mbps and tonumber(node.hysteria2_up_mbps)) and tonumber(node.hysteria2_up_mbps) or nil,
 				down_mbps = (node.hysteria2_down_mbps and tonumber(node.hysteria2_down_mbps)) and tonumber(node.hysteria2_down_mbps) or nil,
 				obfs = (function(t)
-					if not t or t == "" then return nil end
+					local pw = api.trim(tostring(node.hysteria2_obfs_password or ""))
+					if not t or t == "" or pw == "" then return nil end
 					local o = {
 						type = t,
-						password = node.hysteria2_obfs_password
+						password = pw
 					}
 					if t == "gecko" then
 						local min = tonumber(node.hysteria2_obfs_MinPacketSize) or 512
@@ -1533,7 +1589,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 						result.server = nil
 						result.server_port = nil
 						realm.server_url = (realm.scheme == "realm+http" and "http://" or "https://") .. realm.server_url
-						realm.stun_servers = realm.stun_servers or node.hysteria2_realm_stun
+						realm.stun_servers = normalize_realm_stun_servers(realm.stun_servers, node.hysteria2_realm_stun)
 						realm.scheme = nil
 						realm.address = nil
 						realm.port = nil
@@ -1609,6 +1665,9 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		if node.protocol == "masque" then
 			if is_sb_extended then
+				if not has_masque_tag then
+					return nil
+				end
 				local m_addr = api.trim(tostring(node.address or ""))
 				local m_ip = (m_addr ~= "" and api.is_ip(m_addr)) and m_addr:gsub("^%[", ""):gsub("%]$", "") or nil
 				local m_port = tonumber(node.port)
@@ -1620,7 +1679,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				protocol_table = {
 					type = "masque",
 					address = m_ip,
-					port = (m_port and m_port > 0 and (m_ip ~= nil or m_port ~= 443)) and m_port or nil,
+					port = (m_ip ~= nil and m_port and m_port > 0) and m_port or nil,
 					use_http2 = (m_net == "h2") and true or nil,
 					use_l4_proxy = (m_net == "h3-l4proxy") and true or nil,
 					use_ipv6 = (node.masque_ipv6 == "1") and true or nil,
@@ -1628,7 +1687,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					profile = build_cf_profile(node, "masque", proxy_tag),
 					tls = build_masque_extended_tls(node, fragment, record_fragment),
 				}
-			else
+			elseif version_ge_1_15_0 and has_quic_tag then
 				local headers = {}
 				if node.user_agent and node.user_agent ~= "" then
 					headers["user-agent"] = { node.user_agent }
@@ -1670,15 +1729,22 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		if node.protocol == "sudoku" and is_sb_extended and has_sudoku_tag then
 			local hm_on = (node.sudoku_http_mask == "1")
+			local pmin = tonumber(node.sudoku_padding_min)
+			local pmax = tonumber(node.sudoku_padding_max)
 			protocol_table = {
 				key = tostring(node.sudoku_key or node.password or ""),
 				aead_method = (node.sudoku_aead and node.sudoku_aead ~= "") and node.sudoku_aead or nil,
 				table_type = (node.sudoku_table_type and node.sudoku_table_type ~= "") and node.sudoku_table_type or nil,
+				padding_min = pmin,
+				padding_max = pmax,
+				custom_table = (node.sudoku_custom_table and node.sudoku_custom_table ~= "") and node.sudoku_custom_table or nil,
+				multiplex = (node.sudoku_multiplex and node.sudoku_multiplex ~= "") and node.sudoku_multiplex or nil,
 				http_mask = hm_on and {
 					enabled = true,
 					mode = (node.sudoku_http_mask_mode and node.sudoku_http_mask_mode ~= "") and node.sudoku_http_mask_mode or nil,
 					host = (node.sudoku_http_mask_host and node.sudoku_http_mask_host ~= "") and node.sudoku_http_mask_host or nil,
 					path_root = (node.sudoku_path_root and node.sudoku_path_root ~= "") and node.sudoku_path_root or nil,
+					multiplex = (node.sudoku_http_mask_mux and node.sudoku_http_mask_mux ~= "") and node.sudoku_http_mask_mux or nil,
 					tls = (node.tls == "1") and tls or nil,
 				} or nil,
 			}
@@ -1698,15 +1764,16 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 		end
 
 		if node.protocol == "snell" then
+			local snell_ver = (tonumber(node.snell_version) == 6) and 6 or 4
 			protocol_table = {
-				version = tonumber(node.snell_version),
-				psk = node.snell_psk,
-				userkey = node.password,
+				version = snell_ver,
+				psk = tostring(node.snell_psk or ""),
+				userkey = (node.password and node.password ~= "") and node.password or nil,
 				reuse = node.snell_reuse == "1" and true or false,
-				network = node.snell_network,
-				obfs_mode = node.snell_version == "4" and node.snell_obfs_mode or nil,
-				obfs_host = node.snell_version == "4" and node.snell_obfs_host or nil,
-				mode = node.snell_version == "6" and node.snell_mode or nil,
+				network = (node.snell_network and node.snell_network ~= "") and node.snell_network or nil,
+				obfs_mode = (snell_ver == 4 and node.snell_obfs_mode and node.snell_obfs_mode ~= "") and node.snell_obfs_mode or nil,
+				obfs_host = (snell_ver == 4 and node.snell_obfs_host and node.snell_obfs_host ~= "") and node.snell_obfs_host or nil,
+				mode = (snell_ver == 6 and node.snell_mode and node.snell_mode ~= "") and node.snell_mode or nil,
 			}
 		end
 
@@ -1843,7 +1910,7 @@ function gen_config_server(node)
 		}
 	end
 
-	if node.transport == "xhttp" then
+	if node.transport == "xhttp" and is_sb_extended then
 		local srv_mode_raw = (node.xhttp_mode and node.xhttp_mode ~= "") and api.trim(node.xhttp_mode) or "auto"
 		local srv_mode = VALID_XHTTP_MODES[srv_mode_raw] and srv_mode_raw or "auto"
 		v2ray_transport = sanitize_xhttp_base({
@@ -1857,7 +1924,7 @@ function gen_config_server(node)
 		})
 	end
 
-	if node.transport == "mkcp" then
+	if node.transport == "mkcp" and is_sb_extended then
 		local hdr_type = (node.mkcp_guise and node.mkcp_guise ~= "" and node.mkcp_guise ~= "none" and node.mkcp_guise ~= "dns") and node.mkcp_guise or nil
 		v2ray_transport = {
 			type = "mkcp",
@@ -1917,7 +1984,7 @@ function gen_config_server(node)
 				if node.protocol == "wireguard" then
 					u.public_key = user.wireguard_public_key
 					u.pre_shared_key = user.wireguard_pre_shared_key
-					u.allowed_ips = user.allowed_ips or {}
+					u.allowed_ips = normalize_wg_prefixes(user.allowed_ips) or {}
 					u.persistent_keepalive_interval = 0
 				end
 				if node.protocol == "snell" then
@@ -1934,7 +2001,7 @@ function gen_config_server(node)
 
 	local protocol_table = nil
 
-	if node.protocol == "masque" then
+	if node.protocol == "masque" and (not is_sb_extended) and version_ge_1_15_0 and has_quic_tag then
 		tls.alpn = nil
 		protocol_table = {
 			type = "masque-server",
@@ -2059,10 +2126,11 @@ function gen_config_server(node)
 			up_mbps = (node.hysteria2_ignore_client_bandwidth ~= "1" and node.hysteria2_up_mbps and tonumber(node.hysteria2_up_mbps)) and tonumber(node.hysteria2_up_mbps) or nil,
 			down_mbps = (node.hysteria2_ignore_client_bandwidth ~= "1" and node.hysteria2_down_mbps and tonumber(node.hysteria2_down_mbps)) and tonumber(node.hysteria2_down_mbps) or nil,
 			obfs = (function(t)
-				if not t or t == "" then return nil end
+				local pw = api.trim(tostring(node.hysteria2_obfs_password or ""))
+				if not t or t == "" or pw == "" then return nil end
 				local o = {
 					type = t,
-					password = node.hysteria2_obfs_password
+					password = pw
 				}
 				if t == "gecko" then
 					local min = tonumber(node.hysteria2_obfs_MinPacketSize) or 512
@@ -2084,7 +2152,7 @@ function gen_config_server(node)
 				local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 				if realm then
 					realm.server_url = (realm.scheme == "realm+http" and "http://" or "https://") .. realm.server_url
-					realm.stun_servers = realm.stun_servers or node.hysteria2_realm_stun
+					realm.stun_servers = normalize_realm_stun_servers(realm.stun_servers, node.hysteria2_realm_stun)
 					realm.scheme = nil
 					realm.address = nil
 					realm.port = nil
@@ -2112,7 +2180,7 @@ function gen_config_server(node)
 		inbound.system = node.wireguard_system_interface == "1" and true or false
 		inbound.name = "sbwg_" .. node[".name"]
 		inbound.mtu = tonumber(node.wireguard_mtu or 1408)
-		inbound.address = node.wireguard_local_address
+		inbound.address = normalize_wg_prefixes(node.wireguard_local_address)
 		inbound.private_key = node.wireguard_private_key
 		inbound.amnezia = build_wireguard_amnezia(node)
 		if users then
@@ -2161,12 +2229,13 @@ function gen_config_server(node)
 	end
 
 	if node.protocol == "snell" then
+		local snell_ver = (tonumber(node.snell_version) == 6) and 6 or 5
 		protocol_table = {
 			users = users,
-			version = tonumber(node.snell_version),
-			psk = node.snell_psk,
-			obfs_mode = node.snell_version == "5" and node.snell_obfs_mode or nil,
-			mode = node.snell_version == "6" and node.snell_mode or nil,
+			version = snell_ver,
+			psk = tostring(node.snell_psk or ""),
+			obfs_mode = (snell_ver == 5 and node.snell_obfs_mode and node.snell_obfs_mode ~= "") and node.snell_obfs_mode or nil,
+			mode = (snell_ver == 6 and node.snell_mode and node.snell_mode ~= "") and node.snell_mode or nil,
 		}
 	end
 
@@ -2184,9 +2253,9 @@ function gen_config_server(node)
 		end
 	end
 
-	if node.protocol == "wireguard" or node.protocol == "masque" then
+	if node.protocol == "wireguard" or (node.protocol == "masque" and not is_sb_extended) then
 		table.insert(endpoints, inbound)
-	else
+	elseif not (node.protocol == "masque" and is_sb_extended) then
 		table.insert(inbounds, inbound)
 	end
 
@@ -2408,6 +2477,9 @@ function gen_config(var)
 	local tcp_proxy_drop_ports = var["tcp_proxy_drop_ports"]
 	local udp_proxy_drop_ports = var["udp_proxy_drop_ports"]
 	local run_in_global = var["run_in_global"]
+	local chn_list = var["chn_list"]
+	local use_direct_list = var["use_direct_list"]
+	local use_proxy_list = var["use_proxy_list"]
 
 	local dns_domain_rules = {}
 	local dns = nil
@@ -2992,6 +3064,119 @@ function gen_config(var)
 			end
 		end
 
+		local need_core_chn_fallback = (run_in_global and redir_port and not api.is_returnhome_mode()
+			and chn_list == "direct"
+			and (not node or node.protocol ~= "_shunt" or node.simple_takeover == "0")
+			and COMMON.default_outbound_tag and COMMON.default_outbound_tag ~= "direct" and COMMON.default_outbound_tag ~= "block")
+		local has_capi_steps = (run_in_global and not NO_RUN and experimental and experimental.clash_api ~= nil)
+		local function wrap_scene_step(step_tag, target_out)
+			if not has_capi_steps then return target_out end
+			table.insert(outbounds, {
+				type = "selector",
+				tag = step_tag,
+				outbounds = { target_out },
+				default = target_out,
+				interrupt_exist_connections = false,
+			})
+			return step_tag
+		end
+		local function parse_host_ip_files(host_file, ip_file)
+			local exact, suffix, keyword, cidrs = {}, {}, {}, {}
+			local se, ss, sk, sc = {}, {}, {}, {}
+			if host_file and fs.access(host_file) then
+				for line in (fs.readfile(host_file) or ""):gmatch("[^\r\n]+") do
+					local s = api.trim(line:gsub("#.*$", "")):lower()
+					if s ~= "" and not s:find("^geosite:") and not s:find("^regexp:") then
+						if s:find("^full:") then
+							local v = api.trim(s:sub(6))
+							if v ~= "" and not se[v] then se[v] = true; exact[#exact + 1] = v end
+						elseif s:find("^keyword:") then
+							local v = api.trim(s:sub(9))
+							if v ~= "" and not sk[v] then sk[v] = true; keyword[#keyword + 1] = v end
+						else
+							local v = s:gsub("^domain:", ""):gsub("^%*%.", "")
+							if v ~= "" and api.datatypes.hostname(v) and not ss[v] then ss[v] = true; suffix[#suffix + 1] = v end
+						end
+					end
+				end
+			end
+			if ip_file and fs.access(ip_file) then
+				for line in (fs.readfile(ip_file) or ""):gmatch("[^\r\n]+") do
+					local s = api.trim(line:gsub("#.*$", ""))
+					if s ~= "" then
+						local ip, mask = s:match("^([^/]+)/(%d+)$")
+						local valid = false
+						if ip and mask then
+							local m = tonumber(mask)
+							valid = (api.datatypes.ip4addr(ip) and m and m >= 0 and m <= 32) or (api.datatypes.ip6addr(ip) and m and m >= 0 and m <= 128)
+						elseif api.datatypes.ip4addr(s) then
+							s = s .. "/32"; valid = true
+						elseif api.datatypes.ip6addr(s) then
+							s = s .. "/128"; valid = true
+						end
+						if valid and not sc[s] then sc[s] = true; cidrs[#cidrs + 1] = s end
+					end
+				end
+			end
+			return exact, suffix, keyword, cidrs
+		end
+		local function append_host_ip_route_rules(exact, suffix, keyword, cidrs, target_out)
+			if #exact > 0 or #suffix > 0 or #keyword > 0 then
+				local dr = { action = "route", outbound = target_out }
+				if #exact > 0 then dr.domain = exact end
+				if #suffix > 0 then dr.domain_suffix = suffix end
+				if #keyword > 0 then dr.domain_keyword = keyword end
+				table.insert(route.rules, dr)
+			end
+			if #cidrs > 0 then
+				table.insert(route.rules, { ip_cidr = cidrs, action = "route", outbound = target_out })
+			end
+		end
+		local function ensure_local_chnroute_ruleset()
+			local c4 = "/usr/share/kwall/rules/chnroute"
+			local c6 = "/usr/share/kwall/rules/chnroute6"
+			local st4 = fs.stat(c4)
+			if not st4 or (st4.size or 0) == 0 then return nil end
+			local st6 = fs.stat(c6)
+			local sig = string.format("%s:%s:%s:%s", tostring(st4.size or 0), tostring(st4.mtime or 0), tostring(st6 and st6.size or 0), tostring(st6 and st6.mtime or 0))
+			fs.mkdirr(CACHE_PATH)
+			local sig_f = CACHE_PATH .. "/kwl_chnroute_rs.sig"
+			local srs_f = CACHE_PATH .. "/kwl_chnroute_rs.srs"
+			local json_f = CACHE_PATH .. "/kwl_chnroute_rs.json"
+			local old_sig = fs.access(sig_f) and api.trim(fs.readfile(sig_f) or "") or ""
+			if old_sig == sig then
+				if (fs.stat(srs_f, "size") or 0) > 0 then
+					return { type = "local", tag = "kwl_chnroute_rs", format = "binary", path = srs_f }
+				elseif (fs.stat(json_f, "size") or 0) > 0 then
+					return { type = "local", tag = "kwl_chnroute_rs", format = "source", path = json_f }
+				end
+			end
+			local cidrs = {}
+			for _, fp in ipairs({ c4, c6 }) do
+				if fs.access(fp) then
+					for line in (fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
+						local s = api.trim(line:gsub("#.*$", ""))
+						if s ~= "" and s:find("[0-9a-fA-F]") then
+							cidrs[#cidrs + 1] = '"' .. s:gsub('["\\]', '') .. '"'
+						end
+					end
+				end
+			end
+			if #cidrs == 0 then return nil end
+			fs.writefile(json_f, '{"version":1,"rules":[{"ip_cidr":[' .. table.concat(cidrs, ",") .. ']}]}')
+			local sb_bin = api.finded_com("sing-box")
+			if sb_bin and not NO_RUN then
+				local rc = sys.call(string.format("%s rule-set compile %q -o %q >/dev/null 2>&1", sb_bin, json_f, srs_f))
+				if rc == 0 and (fs.stat(srs_f, "size") or 0) > 0 then
+					pcall(api.remove, json_f)
+					fs.writefile(sig_f, sig)
+					return { type = "local", tag = "kwl_chnroute_rs", format = "binary", path = srs_f }
+				end
+			end
+			fs.writefile(sig_f, sig)
+			return { type = "local", tag = "kwl_chnroute_rs", format = "source", path = json_f }
+		end
+
 		if redir_port then
 			table.insert(route.rules, {
 				network = { "udp" },
@@ -3000,8 +3185,44 @@ function gen_config(var)
 				outbound = "direct",
 			})
 		end
+		if need_core_chn_fallback then
+			local rdir = "/etc/" .. api.c_config .. "/rules"
+			if use_direct_list ~= "0" then
+				local de, ds, dk, dc = parse_host_ip_files(rdir .. "/direct_host", rdir .. "/direct_ip")
+				if #de > 0 or #ds > 0 or #dk > 0 or #dc > 0 then
+					append_host_ip_route_rules(de, ds, dk, dc, wrap_scene_step("kwl-step:scene:direct_list", "direct"))
+				end
+			end
+			if use_proxy_list ~= "0" then
+				local pe, ps, pk, pc = parse_host_ip_files(rdir .. "/proxy_host", rdir .. "/proxy_ip")
+				if #pe > 0 or #ps > 0 or #pk > 0 or #pc > 0 then
+					append_host_ip_route_rules(pe, ps, pk, pc, wrap_scene_step("kwl-step:scene:proxy_list", COMMON.default_outbound_tag))
+				end
+			end
+		end
 		for index, value in ipairs(rules) do
 			table.insert(route.rules, rules[index])
+		end
+		if need_core_chn_fallback and (not node or node.protocol ~= "_shunt") then
+			local chn_out = wrap_scene_step("kwl-step:scene:chn_direct", "direct")
+			local chn_dom_rule = {
+				domain_suffix = { "cn", "xn--fiqs8s", "xn--fiqz9s" },
+				action = "route",
+				outbound = chn_out,
+			}
+			table.insert(route.rules, chn_dom_rule)
+			for _, gcand in ipairs({ "/etc/" .. api.c_config .. "/rules_cache/geosite_cn.srs", "/usr/share/sing-box/geosite-cn.srs" }) do
+				if (fs.stat(gcand, "size") or 0) > 0 then
+					add_rule_set({ type = "local", tag = "kwl_geosite_cn_local", format = "binary", path = gcand })
+					table.insert(route.rules, { rule_set = { "kwl_geosite_cn_local" }, action = "route", outbound = chn_out })
+					break
+				end
+			end
+			local chn_rs = ensure_local_chnroute_ruleset()
+			if chn_rs then
+				add_rule_set(chn_rs)
+				table.insert(route.rules, { rule_set = { chn_rs.tag }, action = "route", outbound = chn_out })
+			end
 		end
 		-- Traditional non-shunt mode universal BitTorrent / Tracker anti-ban direct protection
 		if redir_port and (not node or node.protocol ~= "_shunt") and not api.is_returnhome_mode()
@@ -3165,7 +3386,7 @@ function gen_config(var)
 				end
 			elseif remote_dns_doh then
 				local raw_rdoh = api.trim(tostring(remote_dns_doh))
-				if is_sb_extended and raw_rdoh:lower():find("^sdns://") then
+				if has_sdns_tag and raw_rdoh:lower():find("^sdns://") then
 					remote_server.type = "sdns"
 					remote_server.stamp = raw_rdoh:match("^([^,%s]+)") or raw_rdoh
 				else
@@ -3308,7 +3529,7 @@ function gen_config(var)
 
 			if direct_dns_doh then
 				local raw_ddoh = api.trim(tostring(direct_dns_doh))
-				if is_sb_extended and raw_ddoh:lower():find("^sdns://") then
+				if has_sdns_tag and raw_ddoh:lower():find("^sdns://") then
 					table.insert(dns.servers, {
 						tag = "direct",
 						type = "sdns",
@@ -3829,7 +4050,7 @@ function gen_config(var)
 							detour_tag = eff_proxy_out
 						end
 						local srv
-						if e.proto == "sdns" and is_sb_extended then
+						if e.proto == "sdns" and has_sdns_tag then
 							srv = {
 								tag = ov_tag,
 								type = "sdns",
@@ -4206,7 +4427,7 @@ end
 _G.gen_config = gen_config
 _G.gen_proto_config = gen_proto_config
 
-if arg[1] then
+if type(arg) == "table" and type(arg[0]) == "string" and arg[0]:find("util_sing%-box%.lua$") and arg[1] then
 	local func = _G[arg[1]]
 	if func then
 		local var = nil
