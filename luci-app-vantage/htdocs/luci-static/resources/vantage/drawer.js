@@ -248,6 +248,16 @@ var METHODS = {
 		this.m.clients.forEach(function(x) { if (x.mac === mac) c = x; });
 		/* on a cable now: that, not the Wi-Fi it left a moment ago */
 		if (!c) (this.m.wiredHosts || []).forEach(function(x) { if (x.mac === mac) c = x; });
+		/* Unnamed devices have no history. Keep just the open drawer's
+		   source so a missing AP report cannot look like a departure. */
+		var d = this.ui && this.ui.drawer, partial = this.m.clientsPartial;
+		if (d && d.kind === 'client' && d.id === mac) {
+			if (c) {
+				var sample = c.ap && st.apSamples && st.apSamples[c.ap.id];
+				d.lastAp = c.ap ? { ap: c.ap.id, at: sample ? sample.time : null, wired: typeof c.port === 'string' } : null;
+			}
+			else if (d.lastAp && !model.apObservedAfter(this.m.accessPoints, st.apSamples, d.lastAp)) partial = true;
+		}
 		if (!c) st.gone.forEach(function(g) { if (g.client.mac === mac) gone = g; });
 		if (!c && gone) c = Object.assign({}, gone.client, { gone: true, goneAt: gone.at });
 		if (c && typeof c.port === 'string') return this.drawerWired(c);
@@ -255,7 +265,9 @@ var METHODS = {
 		if (c && c.offline) return this.drawerOffline(c);
 		if (!c) return {
 			title: [ E('span', { 'class': 'vt-drawer-name' + (names.normMac(mac) ? ' vt-sens' : '') }, [ names.normMac(mac) ? fmt.mac(mac) : _('Unknown device', 'vantage') ]) ],
-			body: [ E('div', { 'class': 'vt-empty' }, [ icon('wifi'), E('p', { 'class': 'vt-empty-title' }, [ _('Not connected') ]), E('p', {}, [ _('This station is not associated right now.') ]) ]) ]
+			body: [ E('div', { 'class': 'vt-empty' }, [ icon('wifi'),
+				E('p', { 'class': 'vt-empty-title' }, [ partial ? _('Client list incomplete') : _('Not connected') ]),
+				E('p', {}, [ partial ? _('Some devices may be missing') : _('This station is not associated right now.') ]) ]) ]
 		};
 
 		var r = c.gone ? null : st.staRates[c.mac], hist = st.clientHist[c.mac] || [];
@@ -732,16 +744,18 @@ var METHODS = {
 		var nat = model.lineNat(up);
 		var natText = nat === 'private' ? sensFmt(_('This line has a private address (%s): another router, or the provider, translates addresses in front of this one (double NAT). Port forwards can be reached from the internet only where that one passes them on.'), [ sens(lineAddr(up)) ])
 			: nat === 'shared' ? sensFmt(_('This line has a shared address (%s): the provider translates addresses for many customers (carrier-grade NAT). Port forwards cannot be reached from the internet over IPv4.'), [ sens(lineAddr(up)) ]) : null;
+		var viaParent = !!(up.vlanParent && up.statsDev === up.vlanParent);
+		var countDev = viaParent ? up.statsDev : up.dev;
 		return {
 			title: [ E('span', { 'class': 'vt-drawer-ico' }, [ icon('globe') ]), E('div', { 'class': 'vt-drawer-titles' }, [
 				E('div', { 'class': 'vt-drawer-name' }, [ _('Uplink · %s').format(up.iface) ]),
-				E('div', { 'class': 'vt-drawer-sub vt-mono' }, [ up.l3dev + (up.dev !== up.l3dev ? ' → ' + up.dev : '') ])
+				E('div', { 'class': 'vt-drawer-sub vt-mono' }, [ up.l3dev + (up.dev !== up.l3dev ? ' → ' + up.dev : (viaParent && up.statsDev !== up.l3dev ? ' → ' + up.statsDev : '')) ])
 			]) ],
 			body: [
 				E('div', { 'class': 'vt-dactions' }, [ this.pageLink(insight.PAGES.network, _('Interfaces')), this.pageLink(insight.PAGES.realtime, _('Realtime graphs')) ]),
 				E('div', { 'class': 'vt-dgrid' }, [
-					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('From network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.rx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('received on %s').format(up.dev) ]) ]),
-					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('To network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.tx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('sent on %s').format(up.dev) ]) ])
+					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('From network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.rx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('received on %s').format(countDev) ]) ]),
+					E('div', { 'class': 'vt-dcard' }, [ E('div', { 'class': 'vt-dcard-label' }, [ _('To network') ]), E('div', { 'class': 'vt-dcard-value' }, [ r ? fmt.bits(r.tx) : fmt.DASH ]), E('div', { 'class': 'vt-dcard-sub' }, [ _('sent on %s').format(countDev) ]) ])
 				]),
 				E('div', { 'class': 'vt-dspark' }, [ sparkline(hist || [], [ 1, 2 ], 0, 'vt-spark-up', { min: 1000, scale: bitsLabel, ceil: rateCeil }) ]),
 				natText ? E('ul', { 'class': 'vt-notes' }, [ E('li', { 'class': 'vt-note vt-note-info' }, [ icon('info', 'vt-ico-sm'), E('span', {}, [].concat(natText)) ]) ]) : '',
