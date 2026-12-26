@@ -654,9 +654,9 @@ o_banner.cfgvalue = function()
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">
 				<span style="font-weight:700;white-space:nowrap;">🔎 %s:</span>
-				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:210px;margin:0 !important;height:28px;padding:1px 24px 1px 8px;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
-				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="width:225px !important;max-width:100%%;margin:0 !important;height:28px;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
-				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwRunShuntTry()">%s</button>
+				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:220px;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 28px 2px 9px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
+				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 250px;min-width:190px;max-width:420px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
+				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 12px !important;font-size:12px;display:inline-flex;align-items:center;" onclick="window.pwRunShuntTry()">%s</button>
 				<span id="pw_spl_try_res" style="display:none;align-items:center;flex-wrap:wrap;gap:6px;"></span>
 			</div>
 		</div>
