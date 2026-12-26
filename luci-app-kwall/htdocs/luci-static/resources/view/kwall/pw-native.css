@@ -200,6 +200,11 @@ html[data-pw-dark="1"] button.pw-bare-btn.pw-pill.pw-pill-blue {
 	border-color: rgba(96, 165, 250, 0.36);
 }
 
+/* Prevent Bootstrap's .btn/.cbi-button { white-space: pre } from expanding multi-line markup into tall preformatted boxes */
+:is(a, button, label).btn.cbi-button {
+	white-space: nowrap;
+}
+
 /* Prevent theme .cbi-input-select background chevron from doubling up with LuCI .cbi-dropdown > .open or Chromium base-select arrows */
 .cbi-dropdown.cbi-input-select {
 	background-image: none !important;
@@ -217,6 +222,40 @@ select.cbi-input-select:not([multiple])[size=""] {
 	text-overflow: ellipsis !important;
 }
 
+/* Supply a crisp theme-adaptive dropdown chevron ONLY when the active theme (e.g. Bootstrap) does not paint its own select background-image */
+html[data-pw-select-arrow="1"] select.cbi-input-select:not([multiple]):not([size]):not(.cbi-select *),
+html[data-pw-select-arrow="1"] select.cbi-input-select:not([multiple])[size="1"]:not(.cbi-select *),
+html[data-pw-select-arrow="1"] select.cbi-input-select:not([multiple])[size=""]:not(.cbi-select *) {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23555555' d='M2.5 4.25L6 7.75l3.5-3.5z'/%3E%3C/svg%3E") !important;
+	background-repeat: no-repeat !important;
+	background-position: right 7px center !important;
+	background-size: 12px 12px !important;
+	padding-right: 26px !important;
+}
+
+/* Match Bootstrap's .cbi-dropdown adaptive width (210px..400px) so long ListValue options never clip over the chevron */
+html[data-pw-select-arrow="1"] .cbi-value-field select.cbi-input-select:not([multiple]):not(.cbi-select *) {
+	min-width: 210px;
+	width: auto;
+	max-width: min(400px, 100%);
+}
+@media screen and (max-width: 600px) {
+	html[data-pw-select-arrow="1"] .cbi-value-field select.cbi-input-select:not([multiple]):not(.cbi-select *) {
+		min-width: 0;
+		width: 100%;
+		max-width: 100%;
+	}
+}
+
+html[data-pw-select-arrow="1"][data-darkmode="true"] select.cbi-input-select:not([multiple]):not([size]):not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-pw-dark="1"] select.cbi-input-select:not([multiple]):not([size]):not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-darkmode="true"] select.cbi-input-select:not([multiple])[size="1"]:not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-pw-dark="1"] select.cbi-input-select:not([multiple])[size="1"]:not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-darkmode="true"] select.cbi-input-select:not([multiple])[size=""]:not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-pw-dark="1"] select.cbi-input-select:not([multiple])[size=""]:not(.cbi-select *) {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23cbd5e1' d='M2.5 4.25L6 7.75l3.5-3.5z'/%3E%3C/svg%3E") !important;
+}
+
 select.cbi-input-select:not([multiple]):not([size])::picker-icon,
 select.cbi-input-select:not([multiple])[size="1"]::picker-icon,
 select.cbi-input-select:not([multiple])[size=""]::picker-icon {
@@ -226,6 +265,10 @@ select.cbi-input-select:not([multiple])[size=""]::picker-icon {
 /* Uniform tab item height, indicator/badge vertical alignment & smooth responsive horizontal scrolling */
 .cbi-map ul.cbi-tabmenu,
 ul.cbi-tabmenu {
+	margin-left: 0;
+	margin-right: 0;
+	max-width: 100%;
+	box-sizing: border-box;
 	overflow-x: auto;
 	-webkit-overflow-scrolling: touch;
 	scrollbar-width: none;
@@ -243,18 +286,17 @@ html[data-argon-mode] form[name="cbi"] > .cbi-map > ul.cbi-tabmenu {
 
 .cbi-map ul.cbi-tabmenu > li,
 ul.cbi-tabmenu > li {
-	display: inline-flex;
-	align-items: center;
 	flex: 0 0 auto;
+	max-width: none;
 }
 
 .cbi-map ul.cbi-tabmenu > li > a,
 ul.cbi-tabmenu > li > a {
 	display: inline-flex !important;
 	align-items: center;
-	gap: 5px;
-	min-height: 20px;
-	line-height: 1.35;
+	gap: 6px;
+	min-height: var(--ctl-h, 26px);
+	line-height: 1.75;
 	box-sizing: border-box;
 	white-space: nowrap;
 	overflow: visible !important;
@@ -272,11 +314,63 @@ ul.cbi-tabmenu > li > a {
 }
 
 @media screen and (max-width: 600px) {
-	html[data-argon-mode] #tabmenu > .tabs > li > a,
-	.cbi-map ul.cbi-tabmenu > li > a,
-	ul.cbi-tabmenu > li > a {
+	html[data-argon-mode] #tabmenu > .tabs > li > a {
 		padding: 6px 9px !important;
 		font-size: 12.5px !important;
+	}
+	.cbi-map ul.cbi-tabmenu > li > a,
+	ul.cbi-tabmenu > li > a {
+		padding-left: 9px !important;
+		padding-right: 9px !important;
+		font-size: 12.5px !important;
+	}
+
+	/* Fallback .cbi-value vertical stacking ONLY for themes lacking modern viewport @media stacking (e.g. Bootstrap's max-device-width mobile.css), while keeping single-checkbox rows inline & centered */
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) > label.cbi-value-title,
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) > .cbi-value-title {
+		flex: 0 0 auto !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		text-align: left !important;
+		padding-top: 0 !important;
+		margin: 0 0 5px 0 !important;
+		font-weight: 600;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) > .cbi-value-field {
+		margin-left: 0 !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider) > .cbi-value-field > textarea.cbi-input-textarea {
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 10px;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) > label.cbi-value-title,
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) > .cbi-value-title {
+		flex: 0 1 auto !important;
+		width: auto !important;
+		text-align: left !important;
+		padding-top: 0 !important;
+		margin: 0 !important;
+		font-weight: 600;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) > .cbi-value-field {
+		flex: 0 1 auto;
+		width: auto !important;
+		margin: 0 !important;
 	}
 }
 
@@ -519,6 +613,14 @@ html[data-pw-zeropad="1"] [data-tab] > .cbi-value.pw-sec-divider {
 	overflow-wrap: anywhere;
 }
 
+@media screen and (max-width: 600px) {
+	.pw-sec-divider-head {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 3px;
+	}
+}
+
 /* Unified Native LuCI Modal Overlay & .cbi-section Dialog Card */
 .pw-modal-mask {
 	position: fixed;
@@ -545,6 +647,7 @@ html[data-pw-zeropad="1"] [data-tab] > .cbi-value.pw-sec-divider {
 .cbi-section.pw-modal-card {
 	width: min(560px, 100%);
 	max-height: calc(100vh - 32px);
+	max-height: calc(100dvh - 24px);
 	margin: 0 !important;
 	display: flex;
 	flex-direction: column;
@@ -553,11 +656,11 @@ html[data-pw-zeropad="1"] [data-tab] > .cbi-value.pw-sec-divider {
 	background-color: var(--pw-card-bg, #ffffff);
 	color: var(--pw-card-fg, inherit);
 	box-shadow: 0 22px 54px rgba(0, 0, 0, 0.34);
-	animation: pwModalCardIn 0.15s ease-out;
+	animation: pwModalCardIn 0.1s ease-out;
 }
 
 @keyframes pwModalCardIn {
-	from { opacity: 0; transform: translateY(6px) scale(0.985); }
+	from { opacity: 0.92; transform: translateY(4px) scale(0.99); }
 	to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -624,7 +727,7 @@ body.pw-pure-action-tab:not(.pw-form-is-dirty):not(.pw-rule-sources-open) .cbi-p
 .pw-toast-stack {
 	position: fixed;
 	right: 18px;
-	bottom: 72px;
+	bottom: calc(var(--bar-h, 0px) + env(safe-area-inset-bottom, 0px) + 68px);
 	z-index: 2147483647;
 	display: flex;
 	flex-direction: column;
@@ -670,7 +773,7 @@ button.pw-inline-confirming {
 .pw-batch-float-bar {
 	position: fixed;
 	left: 50%;
-	bottom: 16px;
+	bottom: calc(var(--bar-h, 0px) + env(safe-area-inset-bottom, 0px) + 14px);
 	transform: translateX(-50%);
 	z-index: 2147483636;
 	display: none;
@@ -712,6 +815,7 @@ button.pw-inline-confirming {
 	width: 520px;
 	max-width: 100vw;
 	height: 100%;
+	height: 100dvh;
 	display: flex;
 	flex-direction: column;
 	background: var(--pw-card-bg, #ffffff);
@@ -754,7 +858,7 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px 12px;
-	padding: 12px 18px;
+	padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
 	border-top: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24));
 	flex-shrink: 0;
 }
@@ -793,11 +897,12 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	border-radius: 7px;
 }
 
-/* Sticky filter bar inside node list & live connections */
+/* Sticky filter bar inside node list & live connections (offsets dynamically below sticky theme headers such as Bootstrap) */
 #node_list .pw-filter {
 	position: sticky;
-	top: 0;
+	top: var(--pw-sticky-top, 0px);
 	z-index: 18;
+	background: var(--pw-card-bg, #ffffff);
 	backdrop-filter: blur(8px);
 }
 

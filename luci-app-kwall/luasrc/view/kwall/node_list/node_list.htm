@@ -386,6 +386,17 @@ tr.pw-row-hidden {
 	max-width: 240px;
 	margin: 0 !important;
 }
+@media screen and (max-width: 600px) {
+	.pw-filter > label:has(input[type="search"]) {
+		flex: 1 1 100%;
+	}
+	.pw-filter input[type="search"].cbi-input-text {
+		flex: 1 1 auto;
+		width: 100% !important;
+		min-width: 0;
+		max-width: 100%;
+	}
+}
 
 .pw-filter .cbi-button {
 	margin: 0 !important;
@@ -1960,15 +1971,16 @@ tr.pw-row-hidden {
 		var transBadge = build_transport_badge(o);
 		var transHtml = transBadge ? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;">' + escape_html(transBadge) + '</span>') : '';
 		var chainHtml = "";
+		var chainIconSvg = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1.5px;margin-right:3px;flex-shrink:0;" aria-hidden="true"><path d="M6.6 9.4a3.2 3.2 0 0 0 4.5 0l2-2a3.2 3.2 0 0 0-4.5-4.5L7.5 4"/><path d="M9.4 6.6a3.2 3.2 0 0 0-4.5 0l-2 2a3.2 3.2 0 0 0 4.5 4.5L8.5 12"/></svg>';
 		if (o.chain_proxy === "1") {
 			var preObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.preproxy_node];
 			chainHtml = preObj
-				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Preproxy Node%>: ' + escape_html(preObj.remarks || o.preproxy_node) + '">⛓ <%:Preproxy%></span>')
+				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Preproxy Node%>: ' + escape_html(preObj.remarks || o.preproxy_node) + '">' + chainIconSvg + '<%:Preproxy%></span>')
 				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Preproxy Missing%></span>';
 		} else if (o.chain_proxy === "2") {
 			var toObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.to_node];
 			chainHtml = toObj
-				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Landing Node%>: ' + escape_html(toObj.remarks || o.to_node) + '">⛓ <%:Landing%></span>')
+				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Landing Node%>: ' + escape_html(toObj.remarks || o.to_node) + '">' + chainIconSvg + '<%:Landing%></span>')
 				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Landing Missing%></span>';
 		}
 		str += '<div class="pw-remark-main"><span class="pw-proto-tag">' + tagLabel + '<span class="pw-proto-sep">：</span></span>' + transHtml + chainHtml + '<span class="pw-node-name">' + remarks + '</span></div>';
@@ -2298,10 +2310,7 @@ tr.pw-row-hidden {
 		ondrop="event.preventDefault();if(event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0])add_link_div.loadFile(event.dataTransfer.files[0]);">
 		<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 0 16px;">
 			<h3 style="margin:0 !important;padding:0 !important;border:none !important;background:transparent !important;box-shadow:none !important;border-radius:0 !important;"><%:Smart Import (URL / Share Links / YAML / JSON)%></h3>
-			<label class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;">
-				📂 <%:Load File%>
-				<input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadFile(this.files[0]);this.value='';" />
-			</label>
+			<label class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadFile(this.files[0]);this.value='';" /></label>
 		</div>
 		<div class="cbi-section-node pw-pad-node">
 			<div class="cbi-value pw-cbi-fullwidth">
@@ -2432,7 +2441,7 @@ tr.pw-row-hidden {
 			</div>
 			<div id="pw_nqd_chain_wrap" style="display:flex;flex-direction:column;gap:10px;padding:11px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
 				<div class="pw-sd-field">
-					<label for="pw_nqd_chain_mode">⛓ <%:Chain Proxy%></label>
+					<label for="pw_nqd_chain_mode" style="display:inline-flex;align-items:center;gap:5px;"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 9.4a3.2 3.2 0 0 0 4.5 0l2-2a3.2 3.2 0 0 0-4.5-4.5L7.5 4"/><path d="M9.4 6.6a3.2 3.2 0 0 0-4.5 0l-2 2a3.2 3.2 0 0 0 4.5 4.5L8.5 12"/></svg><span><%:Chain Proxy%></span></label>
 					<select id="pw_nqd_chain_mode" class="cbi-input-select" onchange="window.pwSyncNqdChainMode()">
 						<option value=""><%:Close (Single Hop)%></option>
 						<option value="1"><%:Preproxy Node (Transit -> This Landing Node)%></option>
