@@ -1114,16 +1114,130 @@ return baseclass.extend({
 		}));
 	},
 
+	/* wwand 守护进程（ucode）下发的 config_warnings 消息是守护进程侧的英文
+	   原文，不走 LuCI po 体系；这里按已知模式做一层 UI 侧翻译。每个模式与
+	   上游 src-ucode/config_check.uc、cell_lock.uc、modem_quirks.uc、config.uc
+	   的文案一一对应。未命中的消息保持英文原样显示——守护进程升级后新增的
+	   警告不会因此丢失内容。 */
+	warnMsgT: [
+		[ /^configured rat_order "(.+)" is not applied: this firmware accepts a RAT order and keeps its own \((.+)\)$/,
+		  '已配置的 rat_order "$1" 未生效：此固件接受 RAT 顺序但保留自己的顺序（$2）' ],
+		[ /^modem RAT order (.+) does not match configured rat_order "(.+)"$/,
+		  '调制解调器 RAT 顺序 $1 与已配置的 rat_order "$2" 不一致' ],
+		[ /^configured rat_order "(.+)" is not applied: the modem.s order (.+) has slots QMI cannot name \(IoT technologies\) — set it with the vendor command$/,
+		  '已配置的 rat_order "$1" 未生效：调制解调器的顺序 $2 含 QMI 无法命名的槽位（IoT 制式）— 请用厂商命令设置' ],
+		[ /^modem allows (.+), but its RAT acquisition order \((.+)\) leaves (?:it|them) out; this firmware keeps its own order \(a written one is accepted and dropped\), so it cannot be changed over QMI$/,
+		  '调制解调器支持 $1，但其 RAT 搜网顺序（$2）未包含该制式；此固件保留自己的顺序（写入的顺序被接受后丢弃），无法通过 QMI 修改' ],
+		[ /^modem allows (.+), but its RAT acquisition order \((.+)\) leaves (?:it|them) out, so the modem may never search for (?:it|them) — set option rat_order$/,
+		  '调制解调器支持 $1，但其 RAT 搜网顺序（$2）未包含该制式，调制解调器可能永远不会搜索它 — 请设置 rat_order 选项' ],
+		[ /^(.+) needs a modem reset to take effect \(the deferred init reset did not happen\)$/,
+		  '$1 需要重启调制解调器才能生效（延迟初始化复位未执行）' ],
+		[ /^modem attach profile has autoconnect enabled; it competes with wwand$/,
+		  '调制解调器附着配置档启用了自动连接；它会与 wwand 抢占数据呼叫' ],
+		[ /^modem autoconnect is enabled \(mode (\d+)\); it competes with wwand for the data call$/,
+		  '调制解调器自动连接已启用（模式 $1）；它会与 wwand 抢占数据呼叫' ],
+		[ /^modem RAT mask (0x[0-9a-fA-F]+) does not match configured modes "(.+)" \(0x[0-9a-fA-F]+\)(.*)$/,
+		  '调制解调器 RAT 掩码 $1 与已配置的 modes "$2" 不一致$3' ],
+		[ /^config pins PLMN (\d+)\/(\d+) but modem is in automatic network selection$/,
+		  '配置锁定了 PLMN $1/$2，但调制解调器处于自动搜网' ],
+		[ /^modem is in manual network selection but no PLMN is configured$/,
+		  '调制解调器处于手动搜网，但未配置 PLMN' ],
+		[ /^configured 4G cell lock \[(.+)\] is not applied: no known cell-lock command for this modem$/,
+		  '已配置的 4G 小区锁定 [$1] 未生效：没有适用于此调制解调器的小区锁定命令' ],
+		[ /^configured 5G cell lock (.+) is not applied: no known cell-lock command for this modem$/,
+		  '已配置的 5G 小区锁定 $1 未生效：没有适用于此调制解调器的小区锁定命令' ],
+		[ /^configured 5G cell lock (.+) is not applied: the modem has no 5G lock \((.+)\)$/,
+		  '已配置的 5G 小区锁定 $1 未生效：调制解调器不支持 5G 锁定（$2）' ],
+		[ /^lock_persist has no effect with the (.+) cell-lock commands: whether a lock survives a power cycle is the modem.s own setting$/,
+		  'lock_persist 对 $1 小区锁定命令无效：锁定是否断电保持是调制解调器自身的设置' ],
+		[ /^(.+): reset the modem for it to apply$/,
+		  '$1：需重启调制解调器才能生效' ],
+		[ /^cell lock not applied: (.+) failed \((.+)\)$/,
+		  '小区锁定未生效：$1 失败（$2）' ],
+		[ /^configured 4G cell lock \[(.+)\] is not applied on the modem$/,
+		  '已配置的 4G 小区锁定 [$1] 未在调制解调器上生效' ],
+		[ /^a 4G cell lock is set on the modem and could not be released: (.+)$/,
+		  '调制解调器上存在 4G 小区锁定且无法解除：$1' ],
+		[ /^configured 5G cell lock (.+) is not applied on the modem$/,
+		  '已配置的 5G 小区锁定 $1 未在调制解调器上生效' ],
+		[ /^a 5G cell lock is set on the modem and could not be released: (.+)$/,
+		  '调制解调器上存在 5G 小区锁定且无法解除：$1' ],
+		[ /^firmware self-activates PDP profile 2 on boot; wwand reclaims it via AT\+CGACT$/,
+		  '固件开机自行激活 PDP 配置档 2；wwand 会通过 AT+CGACT 收回' ],
+		[ /^selection\/band changes apply at the next modem reset \(deferred\)$/,
+		  '制式/频段更改将在下次调制解调器重启后生效（延迟应用）' ],
+		[ /^no UIM service: SIM status runs over the DMS legacy fallback — an empty SIM slot is indistinguishable from no PIN facility, so a missing SIM surfaces as registration timeout, not SIM_BLOCKED$/,
+		  '无 UIM 服务：SIM 状态走 DMS 兼容通道 — 空 SIM 槽与无 PIN 能力无法区分，缺卡表现为注网超时而非 SIM_BLOCKED' ],
+		[ /^NAS 1\.0: signal is GET_SIGNAL_STRENGTH\/AT\+CSQ floor — no GET_SIGNAL_INFO, no cell environment$/,
+		  'NAS 1.0：信号取 GET_SIGNAL_STRENGTH/AT+CSQ 下限 — 无 GET_SIGNAL_INFO，无小区环境数据' ],
+		[ /^firmware crashes on an IPv6 PDP request: attach and dial run IPv4 only, whatever pdp_type says$/,
+		  '固件遇到 IPv6 PDP 请求会崩溃：附着与拨号仅跑 IPv4，无论 pdp_type 如何配置' ],
+		[ /^wwand_modem (\S+): init_auth '(.+)' is not one of none, pap, chap, both — ignored, the attach profile keeps its own auth$/,
+		  'wwand_modem $1：init_auth "$2" 不是 none/pap/chap/both 之一 — 已忽略，附着配置档保留自己的鉴权' ],
+		[ /^wwand_modem (\S+): init_user\/init_pass without init_apn — the attach profile keeps its own APN, so the credentials would apply to that one$/,
+		  'wwand_modem $1：init_user/init_pass 未配合 init_apn — 附着配置档保留自己的 APN，凭据将应用到该 APN 上' ],
+		[ /^wwand_modem (\S+): cat_mode '(.+)' is not one of (.+) — ignored, the modem keeps its own toolkit configuration$/,
+		  'wwand_modem $1：cat_mode "$2" 不在 $3 之中 — 已忽略，调制解调器保留自己的工具箱配置' ],
+		[ /^wwand_modem (\S+): rat_order '(.+)' names an unknown or repeated technology \(one of (.+)\) — ignored, the modem keeps its own acquisition order$/,
+		  'wwand_modem $1：rat_order "$2" 含未知或重复的制式（可选：$3）— 已忽略，调制解调器保留自己的搜网顺序' ],
+		[ /^wwand_modem (\S+): gnss_nmea '(.+)' is not one of fix, full — ignored, the receiver keeps its own NMEA output$/,
+		  'wwand_modem $1：gnss_nmea "$2" 不是 fix/full 之一 — 已忽略，接收机保留自己的 NMEA 输出' ],
+		[ /^wwand_modem (\S+): protocol '(.+)' is not one of qmi, mbim, ncm \(or auto\/unset for detection\) — ignored, the driver decides$/,
+		  'wwand_modem $1：protocol "$2" 不是 qmi/mbim/ncm（或 auto/留空自动识别）之一 — 已忽略，由驱动决定' ],
+		[ /^wwand_modem (\S+): qmap_version '(.+)' is not one of 1, 4, 5 \(or 0\/unset for automatic\) — the closest lower version is used instead$/,
+		  'wwand_modem $1：qmap_version "$2" 不是 1/4/5（或 0/留空自动）之一 — 将使用最接近的较低版本' ],
+	],
+
+	/* config_warnings 的 message：命中已知模式则译为中文，否则原样返回 */
+	daemonWarnMsg: function(m) {
+		var t = this.warnMsgT, i, out;
+
+		if (m == null)
+			return m;
+
+		out = String(m);
+
+		for (i = 0; i < t.length; i++)
+			if (t[i][0].test(out)) {
+				out = out.replace(t[i][0], t[i][1]);
+				break;
+			}
+
+		/* mode_preference 主句之外的追加段（"; modem also allows …"），
+		   整句命中与否都跑一遍（中文句不会命中这两个英文模式） */
+		return out
+			.replace(/; modem also allows (0x[0-9a-fA-F]+)/g, '；调制解调器还允许 $1')
+			.replace(/; config also wants (0x[0-9a-fA-F]+)/g, '；配置还需要 $1');
+	},
+
+	/* expected/actual 里的固定枚举词；其余值（数字、RAT 串等）原样保留 */
+	daemonWarnVal: function(v) {
+		var V = { disabled: '已禁用', enabled: '已启用', manual: '手动', automatic: '自动',
+			released: '已解除', 'still set': '仍生效', set: '已设置', off: '未设置' };
+
+		return (typeof v == 'string' && V[v] != null) ? V[v] : v;
+	},
+
+	/* check 前缀：非 UCI 选项名的检查项译出；rat_order / mode_preference /
+	   network_selection / autoconnect 同时是配置选项名，保留原文避免混淆 */
+	daemonWarnCheck: function(c) {
+		var C = { quirk: '固件说明', config: '配置', init_reset: '初始化复位',
+			lock_4g: '4G 小区锁定', lock_5g: '5G 小区锁定', lock_persist: '锁定保持' };
+
+		return (c && C[c] != null) ? C[c] : c;
+	},
+
 	/* status().config_warnings for a modem (added by the daemon). Absent/empty
 	   -> null so nothing is rendered. Inline-styled — no external CSS needed. */
 	renderWarnings: function(warns) {
 		if (!warns || !warns.length)
 			return null;
+		var fmt = this;
 		var items = warns.map(function(w) {
 			var warn = (w.severity == 'warn');
 			var det = [];
-			if (w.expected != null) det.push(_('expected') + ': ' + w.expected);
-			if (w.actual != null)   det.push(_('actual') + ': ' + w.actual);
+			if (w.expected != null) det.push(_('expected') + ': ' + fmt.daemonWarnVal(w.expected));
+			if (w.actual != null)   det.push(_('actual') + ': ' + fmt.daemonWarnVal(w.actual));
 			return E('div', { 'style': 'display:flex;gap:9px;align-items:flex-start;padding:8px 12px;' +
 				'border-radius:6px;margin:5px 0;' +
 				(warn ? 'background:rgba(192,57,43,.12);color:#b3271a' : 'background:rgba(11,111,194,.11);color:#0b6fc2') }, [
@@ -1131,7 +1245,8 @@ return baseclass.extend({
 				E('div', {}, [
 					/* arrays throughout: check/message/details are daemon strings
 					   and carry expected/actual values read off the modem */
-					E('div', {}, [ w.check ? E('strong', {}, [ w.check + ': ' ]) : '', w.message || '' ]),
+					E('div', {}, [ w.check ? E('strong', {}, [ fmt.daemonWarnCheck(w.check) + ': ' ]) : '',
+						fmt.daemonWarnMsg(w.message) || '' ]),
 					det.length ? E('div', { 'style': 'opacity:.85;font-size:.9em;margin-top:2px' },
 						[ det.join(' · ') ]) : '' ]) ]);
 		});
