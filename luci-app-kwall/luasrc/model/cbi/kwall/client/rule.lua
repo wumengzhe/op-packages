@@ -2,6 +2,7 @@ local api = require "luci.kwall.api"
 local http = require "luci.http"
 local xml = require "luci.xml"
 local simple_util = require "luci.kwall.util_simple_shunt"
+if simple_util and simple_util.ensure_user_rule_files_migrated then simple_util.ensure_user_rule_files_migrated(false) end
 local fs = api.fs
 local datatypes = api.datatypes
 local has_singbox = api.finded_com("sing-box")
@@ -337,8 +338,10 @@ end
 s = m:section(NamedSection, "@global_rules[0]", "global_rules")
 
 s:tab("custom_list", translate("Custom Rule Lists"))
+s:tab("srs_view", translate("Rule-Set Inspector"))
 s:tab("rule_update", translate("Rule Library & Update"))
-s.selected_tab = (http.formvalue("tab") == "rule_update") and "rule_update" or "custom_list"
+local _req_tab = http.formvalue("tab")
+s.selected_tab = (_req_tab == "rule_update" and "rule_update") or (_req_tab == "srs_view" and "srs_view") or "custom_list"
 
 -- [[ Tab 1: Custom Direct / Proxy / Block Lists ]] --
 local cur_gnode_id = m:get("@global[0]", "node") or ""
@@ -359,6 +362,9 @@ o_cl_hdr.remove = function() end
 o_cl_hdr.cfgvalue = function()
 	local latest_meta = (simple_util and simple_util.inspect_custom_rule_lists_ui) and simple_util.inspect_custom_rule_lists_ui() or cl_ui_meta
 	local cnts = latest_meta.counts or {}
+	local bcnts = latest_meta.builtin_counts or {}
+	local btotal = tonumber(latest_meta.builtin_total) or 0
+	local bactive = (latest_meta.builtin_active ~= false)
 	local is_cust = latest_meta.is_customized and true or false
 	local dups = latest_meta.dup_conflicts or {}
 
@@ -366,14 +372,30 @@ o_cl_hdr.cfgvalue = function()
 	local p_sum = (cnts.proxy_host or 0) + (cnts.proxy_ip or 0)
 	local b_sum = (cnts.block_host or 0) + (cnts.block_ip or 0)
 
-	local state_pill = is_cust
-		and string.format([[<span class="pw-rs-pill pw-rs-pill-custom">%s</span>]], xml.pcdata(translate("Customized")))
-		or string.format([[<span class="pw-rs-pill">%s</span>]], xml.pcdata(translate("Built-in")))
+	local builtin_pill
+	if bactive then
+		builtin_pill = string.format(
+			[[<span class="pw-rs-pill" style="border-color:rgba(22,163,74,0.34);background:rgba(22,163,74,0.10);color:#15803d;opacity:1;">✓ %s (%d)</span>]],
+			xml.pcdata(translate("Built-in Baseline Active")),
+			btotal
+		)
+	else
+		builtin_pill = string.format(
+			[[<span class="pw-rs-pill">%s</span>]],
+			xml.pcdata(translate("Return-Home Mode: Built-in baseline bypassed"))
+		)
+	end
+	if is_cust then
+		builtin_pill = builtin_pill .. " " .. string.format(
+			[[<span class="pw-rs-pill pw-rs-pill-custom">%s</span>]],
+			xml.pcdata(translate("Custom Rules Added"))
+		)
+	end
 
 	local reset_btn = is_cust
 		and string.format(
-			[[<button type="button" class="btn cbi-button cbi-button-reset" onclick="return window.pwResetCustomLists(event);">%s</button>]],
-			xml.pcdata(translate("Restore Default Lists")))
+			[[<button type="button" class="btn cbi-button cbi-button-reset" style="margin:0 !important;" onclick="return window.pwResetCustomLists(event);">%s</button>]],
+			xml.pcdata(translate("Clear Custom Lists")))
 		or ""
 
 	local file_labels = {
@@ -407,6 +429,47 @@ o_cl_hdr.cfgvalue = function()
 		table.concat(items_html, " · "),
 		xml.pcdata(more))
 	end
+
+	local brules = (simple_util and simple_util.BUILTIN_CUSTOM_RULES) or {}
+	local builtin_cards_html = {}
+	local card_defs = {
+		{ key = "direct_host", title = translate("Built-in Direct Domains"), accent = "#16a34a" },
+		{ key = "direct_ip",   title = translate("Built-in Direct IPs"),     accent = "#16a34a" },
+		{ key = "proxy_host",  title = translate("Built-in Proxy Domains"),  accent = "#2563eb" },
+		{ key = "proxy_ip",    title = translate("Built-in Proxy IPs"),      accent = "#2563eb" },
+	}
+	for _, cd in ipairs(card_defs) do
+		local grp_blocks = {}
+		for _, grp in ipairs(brules[cd.key] or {}) do
+			local tags = {}
+			for _, it in ipairs(grp.items or {}) do
+				tags[#tags + 1] = string.format(
+					[[<code class="pw-bi-tok" data-bi-cat="%s" data-bi-val="%s" data-bi-tok="%s" onclick="return window.pwToggleBuiltinOverride && window.pwToggleBuiltinOverride(this);">%s</code>]],
+					xml.pcdata(cd.key),
+					xml.pcdata(it),
+					xml.pcdata(tostring(it):lower()),
+					xml.pcdata(it)
+				)
+			end
+			grp_blocks[#grp_blocks + 1] = string.format(
+				[[<div class="pw-bi-grp"><div class="pw-bi-grp-title">%s</div><div class="pw-bi-tags">%s</div></div>]],
+				xml.pcdata(translate(grp.group)),
+				table.concat(tags, "")
+			)
+		end
+		builtin_cards_html[#builtin_cards_html + 1] = string.format(
+			[[<div class="pw-bi-card" style="border-left:3px solid %s;"><div class="pw-bi-card-hd"><span>%s</span><span class="pw-cl-cnt">%d</span></div>%s</div>]],
+			cd.accent,
+			xml.pcdata(cd.title),
+			tonumber(bcnts[cd.key]) or 0,
+			table.concat(grp_blocks, "")
+		)
+	end
+	local builtin_panel_html = string.format(
+		[[<div id="pw_builtin_rules_drawer" class="pw-bi-drawer" style="display:none;"><div class="pw-bi-note">%s</div><div class="pw-bi-grid">%s</div></div>]],
+		xml.pcdata(translate("These essential baseline entries are compiled directly into KWall and updated automatically with package upgrades. Click any entry below to one-click toggle an opposite custom override in the boxes below (overridden entries appear struck-through).")),
+		table.concat(builtin_cards_html, "")
+	)
 
 	return string.format([[
 		<style>
@@ -489,6 +552,70 @@ o_cl_hdr.cfgvalue = function()
 				vertical-align: middle;
 				cursor: pointer;
 			}
+			.pw-bi-drawer {
+				margin: 8px 0 6px 0;
+				padding: 12px 14px;
+				border-radius: 9px;
+				border: 1px dashed var(--pw-sub-border, rgba(127, 127, 127, 0.30));
+				background: var(--pw-sub-surface, rgba(127, 127, 127, 0.035));
+			}
+			.pw-bi-note {
+				font-size: 12px;
+				opacity: 0.80;
+				margin-bottom: 10px;
+				line-height: 1.5;
+			}
+			.pw-bi-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+				gap: 10px;
+			}
+			.pw-bi-card {
+				padding: 9px 11px;
+				border-radius: 8px;
+				border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.20));
+				background: rgba(127, 127, 127, 0.03);
+			}
+			.pw-bi-card-hd {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				font-size: 12.5px;
+				font-weight: 600;
+				margin-bottom: 6px;
+			}
+			.pw-bi-grp { margin-top: 6px; }
+			.pw-bi-grp-title { font-size: 11px; opacity: 0.72; margin-bottom: 3px; }
+			.pw-bi-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+			.pw-bi-tok {
+				padding: 1px 6px;
+				border-radius: 4px;
+				font-size: 11px;
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+				border: 1px solid rgba(127, 127, 127, 0.20);
+				background: rgba(127, 127, 127, 0.06);
+				cursor: pointer;
+				transition: border-color 0.12s ease, background 0.12s ease;
+			}
+			.pw-bi-tok:hover {
+				border-color: rgba(37, 99, 235, 0.48);
+			}
+			.pw-bi-tok.is-overridden {
+				border-color: rgba(217, 119, 6, 0.55);
+				background: rgba(245, 158, 11, 0.15);
+				color: #b45309;
+				text-decoration: line-through;
+			}
+			html[data-darkmode="true"] .pw-bi-tok.is-overridden,
+			html[data-pw-dark="1"] .pw-bi-tok.is-overridden {
+				color: #fcd34d;
+			}
+			.pw-bi-tok.is-hit {
+				border-color: rgba(37, 99, 235, 0.55);
+				background: rgba(37, 99, 235, 0.16);
+				font-weight: 600;
+			}
+			.pw-bi-tok.is-dim { opacity: 0.30; }
 			div.cbi-value.pw-cl-search-hit {
 				box-shadow: 0 0 0 2px color-mix(in srgb, var(--pw-probed-accent, #2563eb) 42%%, transparent);
 			}
@@ -582,7 +709,7 @@ o_cl_hdr.cfgvalue = function()
 				#cbi-kwall div.cbi-value[id$="-proxy_ip"] textarea.cbi-input-textarea,
 				#cbi-kwall div.cbi-value[id$="-block_host"] textarea.cbi-input-textarea,
 				#cbi-kwall div.cbi-value[id$="-block_ip"] textarea.cbi-input-textarea {
-					min-height: 142px;
+					min-height: 132px;
 				}
 			}
 		</style>
@@ -598,21 +725,35 @@ o_cl_hdr.cfgvalue = function()
 				<div class="pw-cl-sub">%s</div>
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-				<input id="pw_cl_search_inp" class="cbi-input-text" type="search" style="width:210px !important;min-width:150px;margin:0 !important;height:30px !important;min-height:30px !important;padding:2px 9px !important;font-size:12px;" placeholder="🔍 %s" oninput="window.pwFilterCustomLists && window.pwFilterCustomLists(false)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwFilterCustomLists && window.pwFilterCustomLists(true);}" autocomplete="off" />
+				<input id="pw_cl_search_inp" class="cbi-input-text" type="search" style="width:205px !important;min-width:150px;margin:0 !important;height:30px !important;min-height:30px !important;padding:2px 9px !important;font-size:12px;" placeholder="🔍 %s" oninput="window.pwFilterCustomLists && window.pwFilterCustomLists(false)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwFilterCustomLists && window.pwFilterCustomLists(true);}" autocomplete="off" />
+				<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_bi_toggle_btn" style="margin:0 !important;" onclick="return window.pwToggleBuiltinBaseline && window.pwToggleBuiltinBaseline();">📦 <span id="pw_bi_toggle_lbl">%s</span><span id="pw_bi_hit_badge" style="display:none;margin-left:5px;font-weight:700;color:#2563eb;"></span></button>
 				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="return window.pwFormatCustomLists && window.pwFormatCustomLists();">✨ %s</button>
 				%s
 			</div>
 		</div>
 		%s
+		%s
 		<script type="text/javascript">
 			(function() {
 				var CL_KEYS = ["direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip"];
+				var TXT_VIEW_BI = %s;
+				var TXT_HIDE_BI = %s;
 				var TXT_RESET_TITLE = %s;
 				var TXT_RESET_CL = %s;
 				var TXT_CANCEL = %s;
 				var TXT_CONFIRM = %s;
 				var TXT_FMT_DONE = %s;
 				var TXT_FMT_CLEAN = %s;
+
+				window.pwToggleBuiltinBaseline = function() {
+					var dr = document.getElementById("pw_builtin_rules_drawer");
+					var lbl = document.getElementById("pw_bi_toggle_lbl");
+					if (!dr) return false;
+					var nextOpen = (dr.style.display === "none");
+					dr.style.display = nextOpen ? "" : "none";
+					if (lbl) lbl.textContent = nextOpen ? TXT_HIDE_BI : TXT_VIEW_BI;
+					return false;
+				};
 
 				function execResetCustomLists() {
 					var hid = document.getElementById("pw_reset_custom_lists");
@@ -787,8 +928,37 @@ o_cl_hdr.cfgvalue = function()
 							if (hitBadge) hitBadge.style.display = "none";
 						}
 					});
+
+					var biToks = document.querySelectorAll("#pw_builtin_rules_drawer .pw-bi-tok");
+					var biHits = 0;
+					for (var i = 0; i < biToks.length; i++) {
+						var el = biToks[i];
+						if (!kw) {
+							el.classList.remove("is-hit", "is-dim");
+						} else if ((el.getAttribute("data-bi-tok") || "").indexOf(kw) !== -1) {
+							el.classList.add("is-hit");
+							el.classList.remove("is-dim");
+							biHits++;
+						} else {
+							el.classList.remove("is-hit");
+							el.classList.add("is-dim");
+						}
+					}
+					var biBadge = document.getElementById("pw_bi_hit_badge");
+					if (biBadge) {
+						if (kw && biHits > 0) {
+							biBadge.textContent = "🎯 " + biHits;
+							biBadge.style.display = "inline";
+						} else {
+							biBadge.style.display = "none";
+						}
+					}
+
 					if (jumpFirst && firstHitTa) {
 						focusMatchingLine(firstHitTa, kw);
+					} else if (jumpFirst && !firstHitTa && biHits > 0) {
+						var dr = document.getElementById("pw_builtin_rules_drawer");
+						if (dr && dr.style.display === "none") window.pwToggleBuiltinBaseline();
 					}
 				};
 
@@ -857,17 +1027,21 @@ o_cl_hdr.cfgvalue = function()
 			})();
 		</script>
 	]],
-	state_pill,
-	xml.pcdata(translate("Direct List")), d_sum,
-	xml.pcdata(translate("Proxy List")), p_sum,
-	xml.pcdata(translate("Block List")), b_sum,
-	xml.pcdata(translate("Priority Order: Block > Direct > Proxy (specific subdomains automatically override broader parent domains; active across both Simple Shunt and normal nodes).")),
-	xml.pcdata(translate("Search / locate entries across lists...")),
+	builtin_pill,
+	xml.pcdata(translate("Custom Direct")), d_sum,
+	xml.pcdata(translate("Custom Proxy")), p_sum,
+	xml.pcdata(translate("Custom Block")), b_sum,
+	xml.pcdata(translate("Essential direct & proxy baselines are built into KWall automatically; use the boxes below solely for your personal rules (Priority: Block > Direct > Proxy; custom entries automatically override built-in baselines).")),
+	xml.pcdata(translate("Search custom or built-in entries...")),
+	xml.pcdata(translate("View Built-in Baseline")),
 	xml.pcdata(translate("Format & Deduplicate")),
 	reset_btn,
+	builtin_panel_html,
 	dup_alert_html,
-	api.jsonc.stringify(translate("Restore Default Lists")) or '"Restore"',
-	api.jsonc.stringify(translate("Restore all Custom Rule Lists to the built-in recommended defaults? Your added custom entries will be reset.")) or '"Confirm?"',
+	api.jsonc.stringify(translate("View Built-in Baseline")) or '"View"',
+	api.jsonc.stringify(translate("Hide Built-in Baseline")) or '"Hide"',
+	api.jsonc.stringify(translate("Clear Custom Lists")) or '"Clear"',
+	api.jsonc.stringify(translate("Clear all personal entries in the custom rule boxes below? Built-in baseline rules will remain active.")) or '"Confirm?"',
 	api.jsonc.stringify(translate("Cancel")) or '"Cancel"',
 	api.jsonc.stringify(translate("Confirm")) or '"Confirm"',
 	api.jsonc.stringify(translate("Formatted & deduplicated custom rule lists (%d duplicate or blank lines cleaned).")) or '"Formatted"',
@@ -921,6 +1095,276 @@ add_rule_file_option(
 	5, validate_ip_lines, "",
 	cl_counts.block_ip
 )
+
+
+-- [[ Tab 2: Zero-Dependency .srs Rule-Set Inspector & Bidirectional Reverse Lookup ]] --
+local o_srs_view = s:taboption("srs_view", DummyValue, "_srs_inspector_panel", "")
+o_srs_view.template = m:template_path("/cbi/fullwidth_html")
+o_srs_view.rawhtml = true
+o_srs_view.write = function() end
+o_srs_view.remove = function() end
+o_srs_view.cfgvalue = function()
+	local i18n_tbl = {
+		url = api.url("srs_inspector"),
+		shunt_url = api.url("simple_shunt"),
+		cached_srs = translate("Cached .srs"),
+		base_files = translate("Base Rule Files"),
+		cached_grp = translate("Cached Sing-Box .srs Rule-Sets"),
+		uncached_grp = translate("Available Catalog .srs (Fetch on Demand)"),
+		not_cached = translate("Not cached"),
+		add_shunt = translate("Add to Shunt"),
+		exists = translate("Exists"),
+		added = translate("Added"),
+		scanning = translate("Scanning rule lists and decompiling cached .srs files..."),
+		matches = translate("Matches"),
+		scanned_cnt = translate("Scanned cached .srs"),
+		no_match = translate("No match found in Custom/Built-in lists, Stock lists, or locally cached .srs files."),
+		sec_custom = translate("Custom & Built-in Baseline Lists"),
+		sec_shunt = translate("Simple Shunt Inline Rules"),
+		sec_stock = translate("Base Rule Libraries"),
+		sec_srs = translate("Matched Sing-Box .srs Rule-Sets"),
+		dl_decomp = translate("Downloading & decompiling .srs..."),
+		decomp = translate("Decompiling rule-set..."),
+		fetch_inspect = translate("Fetch & Inspect"),
+		total = translate("Total"),
+		filtered = translate("Filtered"),
+		trunc_tip = translate("Showing first 500 entries; enter a filter keyword above to narrow down."),
+	}
+	local cfg_json = (api.jsonc.stringify(i18n_tbl) or "{}"):gsub("</", "<\\/")
+	return table.concat({
+		[===[<style>
+			.pw-sri-wrap { display: flex; flex-direction: column; gap: 12px; margin-bottom: 6px; }
+			.pw-sri-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+			.pw-sri-card { padding: 13px 15px; border-radius: 10px; border: 1px solid var(--pw-sub-border, rgba(127,127,127,0.24)); background: var(--pw-sub-surface, rgba(127,127,127,0.04)); }
+			.pw-sri-title { font-weight: 700; font-size: 13.5px; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+			.pw-sri-desc { font-size: 12px; opacity: 0.78; margin-bottom: 10px; line-height: 1.45; }
+			.pw-sri-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+			.pw-sri-res { padding: 13px 15px; border-radius: 10px; border: 1px solid var(--pw-sub-border, rgba(127,127,127,0.24)); background: var(--pw-card-bg, rgba(127,127,127,0.03)); }
+			.pw-sri-hit-sec { margin-top: 10px; }
+			.pw-sri-hit-hdr { font-size: 12px; font-weight: 700; opacity: 0.78; margin-bottom: 6px; }
+			.pw-sri-hit-list { display: flex; flex-wrap: wrap; gap: 6px; }
+			.pw-sri-hit { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.26); background: rgba(127,127,127,0.05); font-size: 12px; }
+			.pw-sri-pre { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.26); background: rgba(15,23,42,0.04); color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; max-height: 420px; overflow: auto; white-space: pre; }
+			html[data-darkmode="true"] .pw-sri-pre, html[data-pw-dark="1"] .pw-sri-pre { background: rgba(15,23,42,0.55); }
+		</style>
+		<div class="pw-sri-wrap">
+			<div class="pw-sri-grid">
+				<div class="pw-sri-card">
+					<div class="pw-sri-title"><span>🔍 ]===], xml.pcdata(translate("Reverse Lookup (Domain / IP → Rule-Sets)")), [===[</span><span id="pw_sri_cat_badge" class="pw-pill pw-pill-slate" style="font-size:11px;"></span></div>
+					<div class="pw-sri-desc">]===], xml.pcdata(translate("Enter any domain or IPv4/IPv6 address to check which Custom/Built-in lists, Stock lists, locally cached .srs rule-sets, and Simple Shunt rules contain it.")), [===[</div>
+					<div class="pw-sri-row">
+						<input type="search" id="pw_sri_lookup_inp" class="cbi-input-text" style="flex:1 1 190px;min-width:160px;margin:0 !important;" placeholder="api.openai.com / 91.108.56.1 / ip-api.com" />
+						<button type="button" id="pw_sri_lookup_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="window.pwSriLookup()">]===], xml.pcdata(translate("Lookup")), [===[</button>
+					</div>
+				</div>
+				<div class="pw-sri-card">
+					<div class="pw-sri-title"><span>📦 ]===], xml.pcdata(translate("Decompile & Preview (.srs / Stock List)")), [===[</span></div>
+					<div class="pw-sri-desc">]===], xml.pcdata(translate("Select a cached .srs rule-set or stock list (or download an uncached .srs on demand) to inspect its exact compiled domains and CIDRs via Sing-Box.")), [===[</div>
+					<div class="pw-sri-row">
+						<select id="pw_sri_target_sel" class="cbi-input-select" style="flex:1.4 1 180px;min-width:160px;margin:0 !important;"><option value="">]===], xml.pcdata(translate("Loading rule-sets...")), [===[</option></select>
+						<input type="search" id="pw_sri_filter_inp" class="cbi-input-text" style="flex:1 1 120px;min-width:110px;margin:0 !important;" placeholder="]===], xml.pcdata(translate("Filter entries...")), [===[" />
+						<button type="button" id="pw_sri_extract_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="window.pwSriExtract(false)">]===], xml.pcdata(translate("Inspect")), [===[</button>
+					</div>
+				</div>
+			</div>
+			<div id="pw_sri_output" class="pw-sri-res" style="display:none;"></div>
+		</div>
+		<script type="text/javascript">(function(){
+			var T = ]===], cfg_json, [===[;
+			var SRI_URL = T.url;
+			var SHUNT_HREF = T.shunt_url;
+			var sriCatalog = { items: [], stocks: [], shunt_rules: [], loaded: false };
+			function esc(s) {
+				return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+					return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c];
+				});
+			}
+			function fmtKB(b) {
+				b = Number(b) || 0;
+				if (b <= 0) return "";
+				return b >= 1048576 ? ((b / 1048576).toFixed(1) + " MB") : (Math.max(1, Math.round(b / 1024)) + " KB");
+			}
+			function loadCatalog() {
+				fetch(SRI_URL + "?action=catalog").then(function(r) { return r.json(); }).then(function(res) {
+					if (!res || !res.ok) return;
+					sriCatalog = res;
+					sriCatalog.loaded = true;
+					var cachedCnt = 0;
+					(res.items || []).forEach(function(it) { if (it.cached) cachedCnt++; });
+					var bdg = document.getElementById("pw_sri_cat_badge");
+					if (bdg) bdg.textContent = T.cached_srs + ": " + cachedCnt;
+					var sel = document.getElementById("pw_sri_target_sel");
+					if (!sel) return;
+					var html = "";
+					if (res.stocks && res.stocks.length) {
+						html += '<optgroup label="' + esc(T.base_files) + '">';
+						res.stocks.forEach(function(st) {
+							html += '<option value="' + esc(st.key) + '">📄 ' + esc(st.label) + ' (' + fmtKB(st.size) + ')</option>';
+						});
+						html += '</optgroup>';
+					}
+					var cachedHtml = "", uncachedHtml = "";
+					(res.items || []).forEach(function(it) {
+						var refTag = (it.refs && it.refs.length) ? " ★" : "";
+						if (it.cached) {
+							cachedHtml += '<option value="' + esc(it.key) + '">✓ ' + esc(it.label) + ' (' + fmtKB(it.size) + ')' + refTag + '</option>';
+						} else {
+							uncachedHtml += '<option value="' + esc(it.key) + '">⬇ ' + esc(it.label) + ' [' + esc(T.not_cached) + ']' + refTag + '</option>';
+						}
+					});
+					if (cachedHtml) html += '<optgroup label="' + esc(T.cached_grp) + '">' + cachedHtml + '</optgroup>';
+					if (uncachedHtml) html += '<optgroup label="' + esc(T.uncached_grp) + '">' + uncachedHtml + '</optgroup>';
+					sel.innerHTML = html;
+				}).catch(function() {});
+			}
+			function buildBindSelectHtml(rsKey) {
+				var rules = sriCatalog.shunt_rules || [];
+				if (!rules.length || !rsKey || rsKey.indexOf("geo") !== 0) return "";
+				var opts = rules.map(function(r) {
+					return '<option value="' + esc(r.id) + '">' + esc(r.remarks) + '</option>';
+				}).join("");
+				return '<span style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;">'
+					+ '<select class="cbi-input-select" style="width:auto!important;min-width:110px;padding:1px 6px;font-size:11.5px;margin:0!important;">' + opts + '</select>'
+					+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0!important;padding:1px 8px;font-size:11.5px;" data-rs="' + esc(rsKey) + '" onclick="window.pwSriBindRule(this)">+ ' + esc(T.add_shunt) + '</button></span>';
+			}
+			window.pwSriBindRule = function(btn) {
+				if (!btn) return;
+				var rsKey = btn.getAttribute("data-rs") || "";
+				var wrap = btn.parentNode;
+				var sel = wrap && wrap.querySelector("select");
+				if (!sel || !sel.value || !rsKey) return;
+				btn.disabled = true;
+				var fd = new FormData();
+				fd.append("action", "bind_rule");
+				fd.append("rule_id", sel.value);
+				fd.append("rs_key", rsKey);
+				fetch(SRI_URL, { method: "POST", body: fd }).then(function(r) { return r.json(); }).then(function(res) {
+					btn.disabled = false;
+					if (!res || !res.ok) { alert((res && res.message) || "Error"); return; }
+					btn.textContent = "✓ " + (res.already ? T.exists : T.added);
+					loadCatalog();
+				}).catch(function() { btn.disabled = false; });
+			};
+			window.pwSriLookup = function() {
+				var inp = document.getElementById("pw_sri_lookup_inp");
+				var btn = document.getElementById("pw_sri_lookup_btn");
+				var out = document.getElementById("pw_sri_output");
+				if (!inp || !out) return;
+				var v = (inp.value || "").trim();
+				if (!v) { inp.focus(); return; }
+				btn.disabled = true;
+				out.style.display = "block";
+				out.innerHTML = '<span style="opacity:0.75;font-size:12.5px;">⏳ ' + esc(T.scanning) + '</span>';
+				fetch(SRI_URL + "?action=lookup&value=" + encodeURIComponent(v)).then(function(r) { return r.json(); }).then(function(res) {
+					btn.disabled = false;
+					if (!res || !res.ok) {
+						out.innerHTML = '<span style="color:#dc2626;font-weight:600;">' + esc((res && res.message) || "Error") + '</span>';
+						return;
+					}
+					if (res.shunt_rules) sriCatalog.shunt_rules = res.shunt_rules;
+					var totalHits = (res.hits_custom || []).length + (res.hits_shunt || []).length + (res.hits_stock || []).length + (res.hits_srs || []).length;
+					var h = '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+						+ '<div><b>🔎 ' + esc(res.query) + '</b> <span class="pw-pill pw-pill-blue" style="font-size:11px;">' + esc(res.query_type) + '</span> '
+						+ '<span class="pw-pill ' + (totalHits > 0 ? 'pw-pill-green' : 'pw-pill-slate') + '" style="font-size:11px;">' + esc(T.matches) + ': ' + totalHits + '</span></div>'
+						+ '<span style="font-size:11.5px;opacity:0.72;">' + esc(T.scanned_cnt) + ': ' + (res.scanned_srs || 0) + '</span></div>';
+					if (totalHits === 0) {
+						h += '<div style="margin-top:10px;font-size:12.5px;opacity:0.8;">' + esc(T.no_match) + '</div>';
+					}
+					if (res.hits_custom && res.hits_custom.length) {
+						h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">1. ' + esc(T.sec_custom) + '</div><div class="pw-sri-hit-list">';
+						res.hits_custom.forEach(function(it) {
+							h += '<div class="pw-sri-hit"><b>' + esc(it.source) + '</b><code>' + esc(it.matched) + '</code></div>';
+						});
+						h += '</div></div>';
+					}
+					if (res.hits_shunt && res.hits_shunt.length) {
+						h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">2. ' + esc(T.sec_shunt) + '</div><div class="pw-sri-hit-list">';
+						res.hits_shunt.forEach(function(it) {
+							h += '<div class="pw-sri-hit"><a href="' + SHUNT_HREF + '" style="font-weight:700;">🔀 ' + esc(it.remarks) + '</a><code>' + esc(it.matched) + '</code></div>';
+						});
+						h += '</div></div>';
+					}
+					if (res.hits_stock && res.hits_stock.length) {
+						h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">3. ' + esc(T.sec_stock) + '</div><div class="pw-sri-hit-list">';
+						res.hits_stock.forEach(function(it) {
+							h += '<div class="pw-sri-hit"><b>📄 ' + esc(it.source) + '</b><code>' + esc(it.matched) + '</code></div>';
+						});
+						h += '</div></div>';
+					}
+					if (res.hits_srs && res.hits_srs.length) {
+						h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">4. ' + esc(T.sec_srs) + '</div><div class="pw-sri-hit-list">';
+						res.hits_srs.forEach(function(it) {
+							var refBadges = (it.refs || []).map(function(rf) {
+								return '<a href="' + SHUNT_HREF + '" class="pw-pill pw-pill-purple" style="font-size:11px;text-decoration:none;">✓ ' + esc(rf.remarks) + '</a>';
+							}).join(" ");
+							h += '<div class="pw-sri-hit">'
+								+ '<a href="javascript:void(0)" style="font-weight:700;" data-k="' + esc(it.key) + '" onclick="window.pwSriJumpExtract(this.getAttribute(\'data-k\'))">📦 ' + esc(it.key) + '</a>'
+								+ '<code>' + esc(it.matched) + '</code> ' + refBadges + buildBindSelectHtml(it.key) + '</div>';
+						});
+						h += '</div></div>';
+					}
+					out.innerHTML = h;
+				}).catch(function() { btn.disabled = false; out.innerHTML = '<span style="color:#dc2626;">Network Error</span>'; });
+			};
+			window.pwSriJumpExtract = function(key) {
+				var sel = document.getElementById("pw_sri_target_sel");
+				if (sel && key) sel.value = key;
+				window.pwSriExtract(false);
+			};
+			window.pwSriExtract = function(allowDl) {
+				var sel = document.getElementById("pw_sri_target_sel");
+				var flt = document.getElementById("pw_sri_filter_inp");
+				var btn = document.getElementById("pw_sri_extract_btn");
+				var out = document.getElementById("pw_sri_output");
+				if (!sel || !sel.value || !out) return;
+				var target = sel.value;
+				var kw = (flt && flt.value || "").trim();
+				btn.disabled = true;
+				out.style.display = "block";
+				out.innerHTML = '<span style="opacity:0.75;font-size:12.5px;">⏳ ' + esc(allowDl ? T.dl_decomp : T.decomp) + '</span>';
+				fetch(SRI_URL + "?action=extract&target=" + encodeURIComponent(target) + "&filter=" + encodeURIComponent(kw) + (allowDl ? "&download=1" : ""))
+					.then(function(r) { return r.json(); }).then(function(res) {
+						btn.disabled = false;
+						if (!res || !res.ok) {
+							if (res && res.need_download) {
+								out.innerHTML = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;"><span>' + esc(res.message) + '</span>'
+									+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0!important;" onclick="window.pwSriExtract(true)">⬇ ' + esc(T.fetch_inspect) + '</button></div>';
+								return;
+							}
+							out.innerHTML = '<span style="color:#dc2626;font-weight:600;">' + esc((res && res.message) || "Error") + '</span>';
+							return;
+						}
+						if (allowDl) loadCatalog();
+						var tc = res.type_counts || {};
+						var pills = [];
+						["domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr"].forEach(function(k) {
+							if (tc[k] > 0) pills.push('<span class="pw-pill pw-pill-slate" style="font-size:11px;">' + k + ': ' + tc[k] + '</span>');
+						});
+						var refBadges = (res.refs || []).map(function(rf) {
+							return '<a href="' + SHUNT_HREF + '" class="pw-pill pw-pill-purple" style="font-size:11px;text-decoration:none;">✓ ' + esc(rf.remarks) + '</a>';
+						}).join(" ");
+						var h = '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+							+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"><b>📦 ' + esc(res.target) + '</b> '
+							+ '<span class="pw-pill pw-pill-green" style="font-size:11px;">' + esc(T.total) + ': ' + (res.total || 0) + '</span> '
+							+ (kw ? ('<span class="pw-pill pw-pill-blue" style="font-size:11px;">' + esc(T.filtered) + ': ' + (res.matched || 0) + '</span> ') : '')
+							+ pills.join(" ") + ' ' + refBadges + '</div>' + buildBindSelectHtml(res.target) + '</div>';
+						if (res.truncated) {
+							h += '<div style="margin-top:6px;font-size:11.5px;opacity:0.74;">' + esc(T.trunc_tip) + '</div>';
+						}
+						h += '<pre class="pw-sri-pre">' + esc((res.entries || []).join("\n") || "(empty)") + '</pre>';
+						out.innerHTML = h;
+					}).catch(function() { btn.disabled = false; out.innerHTML = '<span style="color:#dc2626;">Network Error</span>'; });
+			};
+			document.addEventListener("DOMContentLoaded", function() {
+				loadCatalog();
+				var li = document.getElementById("pw_sri_lookup_inp");
+				if (li) li.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); window.pwSriLookup(); } });
+				var fi = document.getElementById("pw_sri_filter_inp");
+				if (fi) fi.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); window.pwSriExtract(false); } });
+			});
+		})();</script>]===]
+	})
+end
 
 -- [[ Tab 2: Rule Library Status, Auto Update & Collapsible Custom Source URLs ]] --
 if is_simple_takeover_active then
@@ -1276,9 +1720,9 @@ m.on_before_save = function(self)
 	if http.formvalue("pw_reset_custom_lists") == "1" then
 		fs.mkdirr(rule_dir)
 		for _, fn in ipairs(CUSTOM_LIST_FILES) do
-			local stock_content = fs.readfile(stock_rule_dir .. fn) or ""
-			fs.writefile(rule_dir .. fn, stock_content)
+			fs.writefile(rule_dir .. fn, "")
 		end
+		fs.writefile(rule_dir .. ".builtin_migrated", "1\n")
 		touch_rule_delta(self, r_sid)
 	end
 	if http.formvalue("pw_reset_rule_sources") == "1" then
