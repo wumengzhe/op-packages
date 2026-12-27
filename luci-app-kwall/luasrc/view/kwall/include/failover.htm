@@ -256,6 +256,141 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 	gap: 6px;
 	padding: 2px 0;
 }
+
+.pw-fo-score-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 1px 7px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.35;
+	white-space: nowrap;
+}
+.pw-fo-score-pill.tier-good { color: #1b7a43; background: rgba(27, 122, 67, 0.14); }
+.pw-fo-score-pill.tier-warn { color: #b06a00; background: rgba(224, 138, 30, 0.16); }
+.pw-fo-score-pill.tier-bad  { color: #c5221f; background: rgba(217, 83, 79, 0.15); }
+html[data-darkmode="true"] .pw-fo-score-pill.tier-good,
+html[data-pw-dark="1"] .pw-fo-score-pill.tier-good { color: #4ade80; background: rgba(74, 222, 128, 0.16); }
+html[data-darkmode="true"] .pw-fo-score-pill.tier-warn,
+html[data-pw-dark="1"] .pw-fo-score-pill.tier-warn { color: #fbbf24; background: rgba(251, 191, 36, 0.16); }
+html[data-darkmode="true"] .pw-fo-score-pill.tier-bad,
+html[data-pw-dark="1"] .pw-fo-score-pill.tier-bad  { color: #f87171; background: rgba(248, 113, 113, 0.18); }
+.pw-fo-view-tabs {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px;
+	border-radius: 7px;
+	border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.24));
+	background: rgba(128, 128, 128, 0.06);
+}
+.pw-fo-view-btn {
+	padding: 2px 9px !important;
+	border-radius: 5px !important;
+	font-size: 11.5px !important;
+	font-weight: 600 !important;
+	cursor: pointer;
+	border: none !important;
+	background: transparent !important;
+	color: inherit !important;
+	opacity: 0.72;
+}
+.pw-fo-view-btn.is-on {
+	background: var(--pw-accent, #2b5bd7) !important;
+	color: #fff !important;
+	opacity: 1;
+}
+.pw-fo-tbl-scroll {
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	max-height: 340px;
+	overflow-y: auto;
+	border-radius: 8px;
+	border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.2));
+}
+table.pw-fo-score-tbl {
+	width: 100%;
+	min-width: 620px;
+	border-collapse: collapse;
+	table-layout: fixed;
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+}
+.pw-fo-score-tbl th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 7px 10px;
+	font-size: 11.5px;
+	font-weight: 600;
+	text-align: center;
+	background: var(--pw-sub-surface, rgba(128, 128, 128, 0.1));
+	backdrop-filter: blur(6px);
+	border-bottom: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.22));
+	opacity: 0.85;
+	white-space: nowrap;
+}
+.pw-fo-score-tbl th.col-nm,
+.pw-fo-score-tbl td.col-nm {
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.pw-fo-score-tbl td {
+	padding: 7px 10px;
+	text-align: center;
+	white-space: nowrap;
+	border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+}
+.pw-fo-score-tbl tbody tr {
+	cursor: pointer;
+	transition: background-color 0.12s ease;
+}
+.pw-fo-score-tbl tbody tr:hover {
+	background: rgba(43, 91, 215, 0.07);
+}
+.pw-fo-score-tbl tbody tr.is-active {
+	background: rgba(27, 122, 67, 0.10);
+	font-weight: 600;
+}
+.pw-fo-sc-cell {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+}
+.pw-fo-sc-num {
+	font-size: 14px;
+	font-weight: 700;
+	line-height: 1.1;
+}
+.pw-fo-sc-num.tier-good { color: #1b7a43; }
+.pw-fo-sc-num.tier-warn { color: #b06a00; }
+.pw-fo-sc-num.tier-bad  { color: #c5221f; }
+html[data-darkmode="true"] .pw-fo-sc-num.tier-good,
+html[data-pw-dark="1"] .pw-fo-sc-num.tier-good { color: #4ade80; }
+html[data-darkmode="true"] .pw-fo-sc-num.tier-warn,
+html[data-pw-dark="1"] .pw-fo-sc-num.tier-warn { color: #fbbf24; }
+html[data-darkmode="true"] .pw-fo-sc-num.tier-bad,
+html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
+.pw-fo-sc-bar {
+	width: 48px;
+	height: 4px;
+	border-radius: 999px;
+	background: rgba(128, 128, 128, 0.22);
+	overflow: hidden;
+}
+.pw-fo-sc-fill {
+	height: 100%;
+	border-radius: 999px;
+}
+.pw-fo-sc-fill.tier-good { background: #2eb872; }
+.pw-fo-sc-fill.tier-warn { background: #e08a1e; }
+.pw-fo-sc-fill.tier-bad  { background: #e4574c; }
 </style>
 
 <div class="cbi-value pw-cbi-fullwidth" id="cbi-<%=self.config.."-"..section.."-"..self.option%>">
@@ -291,6 +426,7 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 					<div class="pw-fo-card-label">
 						<span><%:Current Active Node%></span>
 						<span style="display:inline-flex;align-items:center;gap:5px;">
+							<span id="pw-fo-active-score" class="pw-fo-score-pill" style="display:none;"></span>
 							<span id="pw-fo-active-rtt" class="pw-fo-rtt" style="display:none;"></span>
 							<span id="pw-fo-active-tag" class="pw-fo-tag" style="display:none;"></span>
 						</span>
@@ -310,8 +446,15 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 			<div id="pw-fo-lastlog" class="pw-fo-lastlog" style="display:none;"></div>
 
 			<div id="pw-fo-preview-drawer" class="pw-fo-drawer" style="display:none;">
-				<div id="pw-fo-preview-hint" class="pw-fo-drawer-hint"></div>
-				<div id="pw-fo-chips" class="pw-fo-chips"></div>
+				<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+					<div id="pw-fo-preview-hint" class="pw-fo-drawer-hint" style="margin:0;"></div>
+					<div class="pw-fo-view-tabs">
+						<button type="button" id="pw-fo-vbtn-table" class="pw-bare-btn pw-fo-view-btn is-on" onclick="pwFoSetViewMode('table')"><%:Score Leaderboard%></button>
+						<button type="button" id="pw-fo-vbtn-chips" class="pw-bare-btn pw-fo-view-btn" onclick="pwFoSetViewMode('chips')"><%:Compact Chips%></button>
+					</div>
+				</div>
+				<div id="pw-fo-table-wrap" class="pw-fo-tbl-scroll"></div>
+				<div id="pw-fo-chips" class="pw-fo-chips" style="display:none;"></div>
 			</div>
 
 			<div id="pw-fo-log-drawer" class="pw-fo-drawer" style="display:none;">
@@ -336,6 +479,14 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 	const nodeCfgUrl = '<%=api.url("node_config")%>';
 	let previewOpen = false;
 	let userToggledPreview = false;
+	let viewMode = "table";
+
+	function scoreTierClass(sc) {
+		const n = Number(sc || 0);
+		if (n >= 80) return "tier-good";
+		if (n >= 60) return "tier-warn";
+		return "tier-bad";
+	}
 	let logOpen = false;
 	let lastStatus = null;
 	let busyTimers = [];
@@ -405,9 +556,9 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 
 		pill.className = "pw-fo-pill";
 		if (res.running) {
-			if (res.last_result === "2") {
-				pill.classList.add("is-error");
-				stateText.textContent = "<%:Network Unreachable%>";
+			if (res.last_result === "2" || res.wan_offline) {
+				pill.classList.add("is-switched");
+				stateText.textContent = "<%:WAN Offline · Penalties & Switching Frozen%>";
 			} else if (isOptimal) {
 				pill.classList.add(res.is_switched ? "is-optimal" : "is-guarding");
 				stateText.textContent = res.is_switched
@@ -470,7 +621,19 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 			targetTag.style.display = "none";
 		}
 
+		const activeScoreEl = document.getElementById("pw-fo-active-score");
 		const actRtt = Number(res.active_rtt || 0);
+		const actScore = Number(res.active_score || 0);
+		if (activeScoreEl) {
+			if (res.running && actScore > 0) {
+				activeScoreEl.className = "pw-fo-score-pill " + scoreTierClass(actScore);
+				activeScoreEl.textContent = "★ " + actScore + ((res.active_degraded || Number(res.active_biz_fails || 0) > 0) ? " ⚠" : "");
+				activeScoreEl.title = "<%:Overall Score%>: " + actScore + " / 100" + (res.active_ema ? (" · EMA " + res.active_ema + " ms") : "");
+				activeScoreEl.style.display = "";
+			} else {
+				activeScoreEl.style.display = "none";
+			}
+		}
 		if (res.running && actRtt > 0) {
 			activeRttEl.className = "pw-fo-rtt " + rttClass(actRtt, "http");
 			activeRttEl.textContent = actRtt + " ms";
