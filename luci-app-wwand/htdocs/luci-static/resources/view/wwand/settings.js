@@ -30,7 +30,7 @@ var callSmsDelete = wrpc.smsDelete;
 var callModemReset = wrpc.modemReset;
 var callEsim = wrpc.esim;
 
-var renderWarnings = fmt.renderWarnings.bind(fmt);
+var renderWarnings = fmt.renderWarnings;
 
 // Some modems (e.g. MeiG SLM7xx) apply selection/band changes only after a
 // modem reboot: the daemon flags such results `deferred`. Inform the user and
