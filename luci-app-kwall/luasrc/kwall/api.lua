@@ -2780,7 +2780,7 @@ function start_bg_com_update(app_name, opts)
 		percent = 0,
 	})
 	sys.call(string.format(
-		"(lua -e 'require(\"luci.kwall.api\").run_bg_com_update_worker(arg[1])' %s) </dev/null >/dev/null 2>&1 &",
+		"(KWL_APP=%s lua -e 'require(\"luci.kwall.api\").run_bg_com_update_worker(os.getenv(\"KWL_APP\"))') </dev/null >/dev/null 2>&1 &",
 		util.shellquote(app_name)
 	))
 	return {

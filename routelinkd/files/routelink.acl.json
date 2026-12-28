@@ -1,14 +1,11 @@
 {
 	"routelink": {
-		"description": "Grant access to RouteLink traffic, wireless, latency, limits, DNS, push and Home Assistant (MQTT), and CPU counters for the app",
+		"description": "Grant access to RouteLink traffic, wireless, latency, limits, DNS and push",
 		"read": {
 			"ubus": {
-				"routelink": [ "info", "devices", "live", "history", "summary", "events", "stations", "signal", "survey", "latency", "outages", "speedtest_status", "quotas", "destinations", "dns", "notify_status", "mqtt_status" ]
+				"routelink": [ "info", "devices", "live", "history", "summary", "events", "stations", "signal", "survey", "latency", "outages", "speedtest_status", "quotas", "destinations", "dns", "notify_status" ]
 			},
-			"uci": [ "routelink" ],
-			"file": {
-				"/proc/stat": [ "read" ]
-			}
+			"uci": [ "routelink" ]
 		},
 		"write": {
 			"ubus": {

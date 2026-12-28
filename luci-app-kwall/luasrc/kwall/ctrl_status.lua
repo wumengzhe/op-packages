@@ -1274,16 +1274,18 @@ local function direct_tcp_handshake_ms(host, port_num, timeout_ms)
 	end
 	-- Fallback when tcping binary is absent: zero-payload nixio TCP SYN/SYN-ACK handshake under DIRECT_GID (no HTTP probe leakage)
 	local lua_probe = [[local ok,nx=pcall(require,"nixio");if not ok or not nx.socket then os.exit(1) end;]]
+		.. [[local h,p,tmo=os.getenv("KWL_HOST") or "",os.getenv("KWL_PORT") or "",tonumber(os.getenv("KWL_TMO")) or 2000;]]
+		.. [[if h=="" or p=="" then os.exit(1) end;]]
 		.. [[local function up() local f=io.open("/proc/uptime","r");if not f then return 0 end;local v=tonumber((f:read("*l") or ""):match("^([0-9.]+)")) or 0;f:close();return v end;]]
-		.. [[local ai=nx.getaddrinfo(arg[1],nil,arg[2]);if not ai or not ai[1] then os.exit(1) end;]]
+		.. [[local ai=nx.getaddrinfo(h,nil,p);if not ai or not ai[1] then os.exit(1) end;]]
 		.. [[local a=ai[1];local s=nx.socket(a.family,"stream");if not s then os.exit(1) end;s:setblocking(false);]]
-		.. [[local t0=up();s:connect(a.address,tonumber(arg[2]));]]
-		.. [[local r=nx.poll({{fd=s,events=nx.poll_flags("out","err","hup")}},tonumber(arg[3]) or 2000);]]
+		.. [[local t0=up();s:connect(a.address,tonumber(p));]]
+		.. [[local r=nx.poll({{fd=s,events=nx.poll_flags("out","err","hup")}},tmo);]]
 		.. [[local err=s:getsockopt("socket","error");local t1=up();s:close();]]
 		.. [[if r and r>0 and (err==0 or err==nil) then print(math.max(1,math.floor((t1-t0)*1000+0.5)));os.exit(0) end;os.exit(1)]]
 	local _, out = api.exec_call_as_direct(string.format(
-		"lua -e %s %s %d %d 2>/dev/null",
-		util.shellquote(lua_probe), util.shellquote(clean_h), port_num, timeout_ms
+		"KWL_HOST=%s KWL_PORT=%d KWL_TMO=%d lua -e %s 2>/dev/null",
+		util.shellquote(clean_h), port_num, timeout_ms, util.shellquote(lua_probe)
 	))
 	local ms = tonumber(api.trim(out or ""))
 	if ms and ms > 0 then

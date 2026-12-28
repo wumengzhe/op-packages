@@ -2555,21 +2555,23 @@ local DNS_WIRE_HEX_OV = "0001010000010000000000000377777706676f6f676c6503636f6d0
 
 local function build_udp_dns_probe_cmd(server_ip, wire_hex, out_base)
 	local lua_snip = [[local ok,nx=pcall(require,"nixio");if not ok or not nx.socket then os.exit(1) end;]]
+		.. [[local sip,hex,ob=os.getenv("KWL_SIP") or "",os.getenv("KWL_HEX") or "",os.getenv("KWL_OUT") or "";]]
+		.. [[if sip=="" or hex=="" or ob=="" then os.exit(1) end;]]
 		.. [[local function up() local f=io.open("/proc/uptime","r");if not f then return 0 end;local v=tonumber((f:read("*l") or ""):match("^([0-9.]+)")) or 0;f:close();return v end;]]
-		.. [[local pkt=(arg[2]:gsub("..",function(cc) return string.char(tonumber(cc,16)) end));]]
-		.. [[local s=nx.socket("inet","dgram");if not s then os.exit(1) end;s:setblocking(false);]]
-		.. [[local t0=up();s:sendto(pkt,arg[1],53);]]
+		.. [[local pkt=(hex:gsub("..",function(cc) return string.char(tonumber(cc,16)) end));]]
+		.. [[local s=nx.socket(sip:find(":",1,true) and "inet6" or "inet","dgram");if not s then os.exit(1) end;s:setblocking(false);]]
+		.. [[local t0=up();s:sendto(pkt,sip,53);]]
 		.. [[local pr=nx.poll({{fd=s,events=nx.poll_flags("in","err","hup")}},1800);]]
 		.. [[if not pr or pr<=0 then s:close();os.exit(1) end;]]
-		.. [[local resp=s:recv(512);local t1=up();s:close();]]
+		.. [[local resp=s:recvfrom(512);local t1=up();s:close();]]
 		.. [[if not resp or #resp<31 then os.exit(1) end;]]
-		.. [[local f1=io.open(arg[3]..".bin","wb");if f1 then f1:write(resp);f1:close() end;]]
-		.. [[local f2=io.open(arg[3]..".meta","wb");if f2 then f2:write(string.format("200:0:%.4f:%.4f",t1-t0,t1-t0));f2:close() end]]
-	return string.format("lua -e %s %s %s %s 2>/dev/null",
-		util.shellquote(lua_snip),
+		.. [[local f1=io.open(ob..".bin","wb");if f1 then f1:write(resp);f1:close() end;]]
+		.. [[local f2=io.open(ob..".meta","wb");if f2 then f2:write(string.format("200:0:%.4f:%.4f",t1-t0,t1-t0));f2:close() end]]
+	return string.format("KWL_SIP=%s KWL_HEX=%s KWL_OUT=%s lua -e %s 2>/dev/null",
 		util.shellquote(server_ip),
 		util.shellquote(wire_hex),
-		util.shellquote(out_base))
+		util.shellquote(out_base),
+		util.shellquote(lua_snip))
 end
 
 local function build_doh_dns_probe_cmd(endpoint, proto, wire_b64, socks_proxy, out_base)
@@ -2598,6 +2600,113 @@ local function build_doh_dns_probe_cmd(endpoint, proto, wire_b64, socks_proxy, o
 	parts[#parts + 1] = util.shellquote(query_url)
 	parts[#parts + 1] = "> " .. util.shellquote(out_base .. ".meta") .. " 2>/dev/null"
 	return table.concat(parts, " ")
+end
+
+local function is_private_or_reserved_ipv4(o1, o2)
+	if o1 == 0 or o1 == 10 or o1 == 127 or o1 >= 224 then return true end
+	if o1 == 169 and o2 == 254 then return true end
+	if o1 == 172 and o2 >= 16 and o2 <= 31 then return true end
+	if o1 == 192 and o2 == 168 then return true end
+	if o1 == 100 and o2 >= 64 and o2 <= 127 then return true end
+	if o1 == 198 and (o2 == 18 or o2 == 19) then return true end
+	return false
+end
+
+local function parse_valid_ipv4_octets(ip_str)
+	local a, b, c, d = tostring(ip_str or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	if not a then return nil end
+	a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+	if not a or a > 255 or b > 255 or c > 255 or d > 255 then return nil end
+	return a, b, c, d
+end
+
+local function collect_wan_isp_dns_candidates(existing_cands)
+	local known_udp = {}
+	for _, c in ipairs(existing_cands or {}) do
+		if c.proto == "udp" and c.endpoint then
+			known_udp[c.endpoint] = true
+		end
+	end
+
+	local first_dm_srv = nil
+	local dm_srvs = api.uci_get("dhcp", "@dnsmasq[0]", "server")
+	local function check_dm_entry(sv)
+		local s = api.trim(tostring(sv or ""))
+		if s ~= "" and not s:find("/", 1, true) and not first_dm_srv then
+			first_dm_srv = s
+		end
+	end
+	if type(dm_srvs) == "table" then
+		for _, sv in ipairs(dm_srvs) do check_dm_entry(sv) end
+	elseif type(dm_srvs) == "string" then
+		check_dm_entry(dm_srvs)
+	end
+
+	local raw = fs.readfile("/tmp/resolv.conf.d/resolv.conf.auto") or ""
+	if api.trim(raw) == "" then
+		raw = fs.readfile("/tmp/resolv.conf.auto") or ""
+	end
+
+	local seen_resolv = {}
+	local first_resolv_ip = nil
+	local pub_ips = {}
+	local first_gw_ip = nil
+
+	for line in raw:gmatch("[^\r\n]+") do
+		if not line:match("^%s*#") then
+			for tok in line:gmatch("(%d+%.%d+%.%d+%.%d+)") do
+				local o1, o2 = parse_valid_ipv4_octets(tok)
+				if o1 and tok ~= "0.0.0.0" and o1 ~= 127 and not seen_resolv[tok] then
+					seen_resolv[tok] = true
+					if not first_resolv_ip then
+						first_resolv_ip = tok
+					end
+					if is_private_or_reserved_ipv4(o1, o2) then
+						if not first_gw_ip and o1 < 224 and o1 ~= 0 then
+							first_gw_ip = tok
+						end
+					elseif not known_udp[tok] and #pub_ips < 2 then
+						pub_ips[#pub_ips + 1] = tok
+					end
+				end
+			end
+		end
+	end
+
+	local auto_effective_ip = nil
+	if not first_dm_srv then
+		auto_effective_ip = first_resolv_ip
+	elseif not first_dm_srv:find("#", 1, true) or first_dm_srv:match("#53$") then
+		auto_effective_ip = first_dm_srv:gsub("#53$", "")
+	end
+
+	local isp_cands = {}
+	if #pub_ips > 0 then
+		for idx, ip in ipairs(pub_ips) do
+			local lbl = (#pub_ips > 1) and (i18n.translate("ISP DNS") .. " " .. idx) or i18n.translate("ISP DNS")
+			isp_cands[#isp_cands + 1] = {
+				id = "disp" .. idx,
+				name = lbl,
+				proto = "udp",
+				endpoint = ip,
+				plain_ip = ip,
+				is_isp = true,
+				can_auto = (auto_effective_ip == ip),
+			}
+		end
+	elseif first_gw_ip and not known_udp[first_gw_ip] then
+		isp_cands[#isp_cands + 1] = {
+			id = "dgw1",
+			name = i18n.translate("Gateway DNS (Ref)"),
+			proto = "udp",
+			endpoint = first_gw_ip,
+			plain_ip = first_gw_ip,
+			is_isp = true,
+			ref_only = true,
+			can_auto = (auto_effective_ip == first_gw_ip),
+		}
+	end
+	return isp_cands
 end
 
 local function dns_auto_tune()
@@ -2738,6 +2847,14 @@ local function dns_auto_tune()
 		end
 	end
 
+	local isp_cands = collect_wan_isp_dns_candidates(direct_cands)
+	if #isp_cands > 0 then
+		local merged_direct = {}
+		for _, ic in ipairs(isp_cands) do merged_direct[#merged_direct + 1] = ic end
+		for _, dc in ipairs(direct_cands) do merged_direct[#merged_direct + 1] = dc end
+		direct_cands = merged_direct
+	end
+
 	local tmp_dir = "/tmp/kwl_dnstune_" .. api.gen_random_char(6)
 	fs.mkdirr(tmp_dir)
 	local jobs = {}
@@ -2814,12 +2931,21 @@ local function dns_auto_tune()
 
 	local best_direct, best_d_score = nil, 999999
 	for _, c in ipairs(direct_cands) do
-		if c.ok and c.ms > 0 then
-			-- Prefer encrypted DoH/DoH3 when within 12ms of plain UDP 53 to resist ISP port-53 DNS hijacking
-			local sc = (c.proto == "doh" or c.proto == "http3") and c.ms or (c.ms + 12)
+		if c.ok and c.ms > 0 and not c.ref_only then
+			-- Prefer encrypted DoH/DoH3 when within 12ms of public UDP (15ms of ISP UDP) to resist port-53 DNS hijacking
+			local penalty = (c.proto == "doh" or c.proto == "http3") and 0 or (c.is_isp and 15 or 12)
+			local sc = c.ms + penalty
 			if sc < best_d_score then
 				best_d_score = sc
 				best_direct = c
+			end
+		end
+	end
+	if not best_direct then
+		for _, c in ipairs(direct_cands) do
+			if c.ok and c.ms > 0 and c.ref_only then
+				best_direct = c
+				break
 			end
 		end
 	end
@@ -2847,14 +2973,20 @@ local function dns_auto_tune()
 	end
 
 	if best_direct then
-		rec.direct_dns_mode = best_direct.proto
-		if best_direct.proto == "doh" or best_direct.proto == "http3" then
-			rec.direct_dns_doh = best_direct.endpoint
-			rec.direct_dns = best_direct.plain_ip
+		if best_direct.is_isp and best_direct.can_auto then
+			rec.direct_dns_mode = ""
+			sum_parts[#sum_parts + 1] = i18n.translate("Direct DNS") .. ": " .. i18n.translate("Auto") .. " · " .. best_direct.name .. " (" .. best_direct.endpoint .. ", " .. best_direct.ms .. "ms)"
 		else
-			rec.direct_dns = best_direct.endpoint
+			rec.direct_dns_mode = best_direct.proto
+			if best_direct.proto == "doh" or best_direct.proto == "http3" then
+				rec.direct_dns_doh = best_direct.endpoint
+				rec.direct_dns = best_direct.plain_ip
+			else
+				rec.direct_dns = best_direct.endpoint
+			end
+			local proto_lbl = best_direct.is_isp and (best_direct.proto:upper() .. " " .. best_direct.endpoint) or best_direct.proto:upper()
+			sum_parts[#sum_parts + 1] = i18n.translate("Direct DNS") .. ": " .. best_direct.name .. " " .. proto_lbl .. " (" .. best_direct.ms .. "ms)"
 		end
-		sum_parts[#sum_parts + 1] = i18n.translate("Direct DNS") .. ": " .. best_direct.name .. " " .. best_direct.proto:upper() .. " (" .. best_direct.ms .. "ms)"
 	end
 	rec.summary = table.concat(sum_parts, "  |  ")
 

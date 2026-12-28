@@ -304,8 +304,8 @@ msgstr "探测间隔"
 msgid "The interval between initiating probes."
 msgstr "定期发起连通性探测的时间间隔。"
 
-msgid "The time format is numbers + units, such as '10s', '2h45m', and the supported time units are <code>s</code>, <code>m</code>, <code>h</code>, which correspond to seconds, minutes, and hours, respectively."
-msgstr "格式为数字加单位，例如 <code>10s</code>、<code>2h45m</code>；支持 <code>s</code>（秒）、<code>m</code>（分）、<code>h</code>（时）。"
+msgid "The time format is numbers + units, such as '10s', '2h45m', and the supported time units are &lt;code&gt;s&lt;/code&gt;, &lt;code&gt;m&lt;/code&gt;, &lt;code&gt;h&lt;/code&gt;, which correspond to seconds, minutes, and hours, respectively."
+msgstr "格式为数字加单位，例如 &lt;code&gt;10s&lt;/code&gt;、&lt;code&gt;2h45m&lt;/code&gt;；支持 &lt;code&gt;s&lt;/code&gt;（秒）、&lt;code&gt;m&lt;/code&gt;（分）、&lt;code&gt;h&lt;/code&gt;（时）。"
 
 msgid "When the unit is not filled in, it defaults to seconds."
 msgstr "未填写单位时，默认为秒。"
@@ -373,8 +373,8 @@ msgstr "仅 IPv6"
 msgid "Load balancing node list"
 msgstr "负载均衡节点列表"
 
-msgid "Load balancing node list, <a target='_blank' href='https://xtls.github.io/config/routing.html#balancerobject'>document</a>"
-msgstr "参与负载均衡的节点列表，<a target='_blank' href='https://xtls.github.io/config/routing.html#balancerobject'>官方文档</a>"
+msgid "Load balancing node list, &lt;a target=&#39;_blank&#39; href=&#39;https://xtls.github.io/config/routing.html#balancerobject&#39;&gt;document&lt;/a&gt;"
+msgstr "参与负载均衡的节点列表，&lt;a target=&#39;_blank&#39; href=&#39;https://xtls.github.io/config/routing.html#balancerobject&#39;&gt;官方文档&lt;/a&gt;"
 
 msgid "From Share URL"
 msgstr "导入分享链接"
@@ -844,8 +844,8 @@ msgstr "禁用 SNI（不发送服务器域名）"
 msgid "Enable 0-RTT QUIC handshake"
 msgstr "客户端启用 0-RTT QUIC 连接握手"
 
-msgid "<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)<br />dns: Disguising traffic as DNS requests."
-msgstr "<br />none：默认值，不进行伪装，发送的数据是没有特征的数据包。<br />srtp：伪装成 SRTP 数据包，会被识别为视频通话数据（如 FaceTime）。<br />utp：伪装成 uTP 数据包，会被识别为 BT 下载数据。<br />wechat-video：伪装成微信视频通话的数据包。<br />dtls：伪装成 DTLS 1.2 数据包。<br />wireguard：伪装成 WireGuard 数据包。(并不是真正的 WireGuard 协议)<br />dns：把流量伪装成 DNS 请求。"
+msgid "&lt;br /&gt;none: default, no masquerade, data sent is packets with no characteristics.&lt;br /&gt;srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).&lt;br /&gt;utp: packets disguised as uTP will be recognized as bittorrent downloaded data.&lt;br /&gt;wechat-video: packets disguised as WeChat video calls.&lt;br /&gt;dtls: disguised as DTLS 1.2 packet.&lt;br /&gt;wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)&lt;br /&gt;dns: Disguising traffic as DNS requests."
+msgstr "&lt;br /&gt;none：默认值，不进行伪装，发送的数据是没有特征的数据包。&lt;br /&gt;srtp：伪装成 SRTP 数据包，会被识别为视频通话数据（如 FaceTime）。&lt;br /&gt;utp：伪装成 uTP 数据包，会被识别为 BT 下载数据。&lt;br /&gt;wechat-video：伪装成微信视频通话的数据包。&lt;br /&gt;dtls：伪装成 DTLS 1.2 数据包。&lt;br /&gt;wireguard：伪装成 WireGuard 数据包。(并不是真正的 WireGuard 协议)&lt;br /&gt;dns：把流量伪装成 DNS 请求。"
 
 msgid "Use it together with the DNS disguised type. You can fill in any domain."
 msgstr "配合伪装类型 DNS 使用，可随便填一个域名。"
@@ -1066,8 +1066,8 @@ msgstr "握手服务器"
 msgid "Handshake Server Port"
 msgstr "握手服务器端口"
 
-msgid "Override the connection destination address with the sniffed domain.<br />Otherwise use sniffed domain for routing only.<br />If using shunt nodes, configure the domain shunt rules correctly."
-msgstr "用探测出的域名覆盖连接目标地址。<br />否则仅将探测得到的域名用于路由。<br />如使用分流节点，请正确设置域名分流规则。"
+msgid "Override the connection destination address with the sniffed domain.&lt;br /&gt;Otherwise use sniffed domain for routing only.&lt;br /&gt;If using shunt nodes, configure the domain shunt rules correctly."
+msgstr "用探测出的域名覆盖连接目标地址。&lt;br /&gt;否则仅将探测得到的域名用于路由。&lt;br /&gt;如使用分流节点，请正确设置域名分流规则。"
 
 msgid "Protocol parameter. Will waste traffic randomly if enabled."
 msgstr "协议混淆参数：开启后会随机填充冗余数据以对抗流量特征识别（会增加少量流量消耗）。"
@@ -1246,8 +1246,8 @@ msgstr "URLTest"
 msgid "URLTest node list"
 msgstr "URLTest 节点列表"
 
-msgid "List of nodes to test, <a target='_blank' href='https://sing-box.sagernet.org/configuration/outbound/urltest'>document</a>"
-msgstr "参与自动测速的节点列表，<a target='_blank' href='https://sing-box.sagernet.org/zh/configuration/outbound/urltest'>官方文档</a>"
+msgid "List of nodes to test, &lt;a target=&#39;_blank&#39; href=&#39;https://sing-box.sagernet.org/configuration/outbound/urltest&#39;&gt;document&lt;/a&gt;"
+msgstr "参与自动测速的节点列表，&lt;a target=&#39;_blank&#39; href=&#39;https://sing-box.sagernet.org/zh/configuration/outbound/urltest&#39;&gt;官方文档&lt;/a&gt;"
 
 msgid "Test interval"
 msgstr "测试间隔"
@@ -4015,8 +4015,8 @@ msgstr "已忽略 %d 行无效规则"
 msgid "Matches ahead of FakeIP & Shunt Rules (Unlock DNS / Split-DNS / Static IP)"
 msgstr "最优先匹配，早于 FakeIP 与分流规则（流媒体解锁 DNS / 内网域控 / 静态 IP）"
 
-msgid "One rule per line: <code>domain target [direct|proxy]</code>. Matches ahead of FakeIP and persists across subscription switches.<br />Examples: <code>netflix.com,nflxvideo.net 154.12.x.x direct</code> (Unlock DNS) · <code>nas.home.arpa 192.168.1.10</code> (Static IP) · <code>telemetry.example.com rcode://nxdomain</code>"
-msgstr "每行一条规则：<code>域名 目标DNS或固定IP [direct|proxy]</code>，匹配优先级高于 FakeIP 且在切换订阅时持久生效。<br />示例：<code>netflix.com,nflxvideo.net 154.12.x.x direct</code>（流媒体解锁 DNS）· <code>nas.home.arpa 192.168.1.10</code>（静态 Hosts IP）· <code>telemetry.example.com rcode://nxdomain</code>（DNS 级阻断）"
+msgid "One rule per line: &lt;code&gt;domain target [direct|proxy]&lt;/code&gt;. Matches ahead of FakeIP and persists across subscription switches.&lt;br /&gt;Examples: &lt;code&gt;netflix.com,nflxvideo.net 154.12.x.x direct&lt;/code&gt; (Unlock DNS) · &lt;code&gt;nas.home.arpa 192.168.1.10&lt;/code&gt; (Static IP) · &lt;code&gt;telemetry.example.com rcode://nxdomain&lt;/code&gt;"
+msgstr "每行一条规则：&lt;code&gt;域名 目标DNS或固定IP [direct|proxy]&lt;/code&gt;，匹配优先级高于 FakeIP 且在切换订阅时持久生效。&lt;br /&gt;示例：&lt;code&gt;netflix.com,nflxvideo.net 154.12.x.x direct&lt;/code&gt;（流媒体解锁 DNS）· &lt;code&gt;nas.home.arpa 192.168.1.10&lt;/code&gt;（静态 Hosts IP）· &lt;code&gt;telemetry.example.com rcode://nxdomain&lt;/code&gt;（DNS 级阻断）"
 
 msgid "Shunt & Device Rules"
 msgstr "分流与设备规则"
@@ -4316,10 +4316,13 @@ msgid "Configure Shunt Rules"
 msgstr "配置分流规则"
 
 msgid "Ports & Base DNS"
-msgstr "展开端口与回退 DNS"
+msgstr "端口与基础 DNS"
+
+msgid "Expand Ports & Base DNS"
+msgstr "展开端口与基础 DNS"
 
 msgid "Hide Ports & Base DNS"
-msgstr "收起端口与回退 DNS"
+msgstr "收起端口与基础 DNS"
 
 msgid "Smart Import & One-Click Start"
 msgstr "万能导入与一键启动"
@@ -4882,8 +4885,8 @@ msgstr "绕过节点 IP"
 msgid "Disable to apply routing rules to other sites sharing a node's IP address."
 msgstr "关闭后，与节点共用 IP 的其他网站将按分流规则处理。"
 
-msgid "<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)"
-msgstr "<br />none：默认，无伪装，发送无特征数据包。<br />srtp：伪装为 SRTP 数据包，将被识别为视频通话流量（如 FaceTime）。<br />utp：伪装为 uTP 数据包，将被识别为 BT 下载流量。<br />wechat-video：伪装为微信视频通话数据包。<br />dtls：伪装为 DTLS 1.2 数据包。<br />wireguard：伪装为 WireGuard 数据包（并非真正的 WireGuard 协议）。"
+msgid "&lt;br /&gt;none: default, no masquerade, data sent is packets with no characteristics.&lt;br /&gt;srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).&lt;br /&gt;utp: packets disguised as uTP will be recognized as bittorrent downloaded data.&lt;br /&gt;wechat-video: packets disguised as WeChat video calls.&lt;br /&gt;dtls: disguised as DTLS 1.2 packet.&lt;br /&gt;wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)"
+msgstr "&lt;br /&gt;none：默认，无伪装，发送无特征数据包。&lt;br /&gt;srtp：伪装为 SRTP 数据包，将被识别为视频通话流量（如 FaceTime）。&lt;br /&gt;utp：伪装为 uTP 数据包，将被识别为 BT 下载流量。&lt;br /&gt;wechat-video：伪装为微信视频通话数据包。&lt;br /&gt;dtls：伪装为 DTLS 1.2 数据包。&lt;br /&gt;wireguard：伪装为 WireGuard 数据包（并非真正的 WireGuard 协议）。"
 
 msgid "Built-in"
 msgstr "内置默认"
@@ -6522,3 +6525,9 @@ msgstr "行以保持流畅（使用过滤、复制或下载可获取完整历史
 
 msgid "No log entries to display."
 msgstr "当前暂无匹配的日志记录。"
+
+msgid "ISP DNS"
+msgstr "运营商 DNS"
+
+msgid "Gateway DNS (Ref)"
+msgstr "上级网关 DNS (参考)"

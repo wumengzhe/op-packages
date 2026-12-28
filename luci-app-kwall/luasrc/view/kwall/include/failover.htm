@@ -314,6 +314,8 @@ html[data-pw-dark="1"] .pw-fo-score-pill.tier-bad  { color: #f87171; background:
 table.pw-fo-score-tbl {
 	width: 100%;
 	min-width: 620px;
+	margin: 0 !important;
+	border: none !important;
 	border-collapse: collapse;
 	table-layout: fixed;
 	font-size: 12.5px;
@@ -326,32 +328,44 @@ table.pw-fo-score-tbl {
 	padding: 7px 10px;
 	font-size: 11.5px;
 	font-weight: 600;
-	text-align: center;
-	background: var(--pw-sub-surface, rgba(128, 128, 128, 0.1));
+	text-align: center !important;
+	vertical-align: middle !important;
+	background: rgba(244, 245, 247, 0.92);
 	backdrop-filter: blur(6px);
+	-webkit-backdrop-filter: blur(6px);
+	border-top: none !important;
 	border-bottom: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.22));
-	opacity: 0.85;
 	white-space: nowrap;
+}
+html[data-darkmode="true"] .pw-fo-score-tbl th,
+html[data-pw-dark="1"] .pw-fo-score-tbl th {
+	background: rgba(30, 35, 45, 0.92);
 }
 .pw-fo-score-tbl th.col-nm,
 .pw-fo-score-tbl td.col-nm {
-	text-align: left;
+	text-align: left !important;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .pw-fo-score-tbl td {
 	padding: 7px 10px;
-	text-align: center;
+	text-align: center !important;
+	vertical-align: middle !important;
 	white-space: nowrap;
+	border-top: none !important;
 	border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+}
+.pw-fo-score-tbl tbody tr:last-child td {
+	border-bottom: none;
 }
 .pw-fo-score-tbl tbody tr {
 	cursor: pointer;
 	transition: background-color 0.12s ease;
 }
 .pw-fo-score-tbl tbody tr:hover {
-	background: rgba(43, 91, 215, 0.07);
+	background: rgba(128, 128, 128, 0.08);
+	background: color-mix(in srgb, var(--pw-accent, #2563eb) 8%, transparent);
 }
 .pw-fo-score-tbl tbody tr.is-active {
 	background: rgba(27, 122, 67, 0.10);
@@ -480,6 +494,24 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 	let previewOpen = false;
 	let userToggledPreview = false;
 	let viewMode = "table";
+	try {
+		const savedMode = window.localStorage && localStorage.getItem("kwl_fo_view_mode");
+		if (savedMode === "table" || savedMode === "chips") {
+			viewMode = savedMode;
+		}
+	} catch (e) {}
+
+	function syncViewModeUI() {
+		const isTable = (viewMode !== "chips");
+		const btnTable = document.getElementById("pw-fo-vbtn-table");
+		const btnChips = document.getElementById("pw-fo-vbtn-chips");
+		const tableWrap = document.getElementById("pw-fo-table-wrap");
+		const chipsEl = document.getElementById("pw-fo-chips");
+		if (btnTable) btnTable.classList.toggle("is-on", isTable);
+		if (btnChips) btnChips.classList.toggle("is-on", !isTable);
+		if (tableWrap) tableWrap.style.display = isTable ? "" : "none";
+		if (chipsEl) chipsEl.style.display = isTable ? "none" : "";
+	}
 
 	function scoreTierClass(sc) {
 		const n = Number(sc || 0);
@@ -676,6 +708,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 
 	function renderPreviewChips(res) {
 		const drawer = document.getElementById("pw-fo-preview-drawer");
+		const tableWrap = document.getElementById("pw-fo-table-wrap");
 		const chipsEl = document.getElementById("pw-fo-chips");
 		const hintEl = document.getElementById("pw-fo-preview-hint");
 		if (!previewOpen || !res || !Array.isArray(res.backup_preview) || res.backup_preview.length === 0) {
@@ -683,24 +716,38 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 			return;
 		}
 		drawer.style.display = "";
-		hintEl.textContent = res.running
-			? "<%:Ranked by latest probe latency when available. Click any candidate node below to hot-switch immediately without restarting service:%>"
-			: "<%:Candidate node pool based on saved configuration:%>";
+		syncViewModeUI();
+		if (res.running) {
+			hintEl.textContent = (viewMode !== "chips")
+				? "<%:Ranked by multi-dimensional Smart Score (log-latency + EMA stability + passive core error attribution). Click any row to zero-drop hot-switch:%>"
+				: "<%:Ranked by latest probe latency when available. Click any candidate node below to hot-switch immediately without restarting service:%>";
+		} else {
+			hintEl.textContent = "<%:Candidate node pool based on saved configuration:%>";
+		}
 
-		let html = "";
+		let chipHtml = "";
+		let tblRows = "";
+		const roStyle = res.running ? "" : ' style="cursor:default;"';
+
 		res.backup_preview.forEach(function(item, idx) {
 			const isActive = res.running && item.id === res.active_node_id;
-			const cls = "pw-fo-chip" + (isActive ? " is-active" : "");
 			const clickAttr = res.running
 				? ' onclick="pwFoSwitchNode(\'' + escJsAttr(item.id) + '\', \'' + escJsAttr(item.remark) + '\')"'
 				: '';
-			let rttBadge = "";
 			const ms = Number(item.rtt || 0);
+			const ema = Number(item.ema_rtt || 0);
+			const sc = Number(item.score || 0);
+			const loss = Number(item.loss_pct || 0);
+			const biz = Number(item.biz_fails || 0);
+			const isFail = (item.rtt_stage === "fail");
+
+			let rttBadge = "";
 			if (ms > 0) {
 				rttBadge = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + 'ms</span>';
-			} else if (item.rtt_stage === "fail") {
+			} else if (isFail) {
 				rttBadge = '<span class="pw-fo-rtt is-slow"><%:Timeout%></span>';
 			}
+
 			let locBadge = "";
 			if (item.loc_cc) {
 				const locCls = item.loc_mismatch ? "pw-fo-rtt is-mid" : "pw-fo-tag";
@@ -710,17 +757,113 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 				locBadge = '<span class="' + locCls + '" title="' + escHtml(locTitle) + '">'
 					+ (item.loc_mismatch ? "⚠ " : "") + escHtml(item.loc_cc) + '</span>';
 			}
-			html += '<span class="' + cls + '"' + clickAttr + ' title="' + escHtml(item.remark) + '">'
+
+			const chipCls = "pw-fo-chip" + (isActive ? " is-active" : "");
+			chipHtml += '<span class="' + chipCls + '"' + roStyle + clickAttr + ' title="' + escHtml(item.remark) + '">'
 				+ '<span class="pw-fo-chip-idx">#' + (idx + 1) + '</span>'
 				+ '<span>' + escHtml(item.remark) + '</span>'
 				+ locBadge
 				+ rttBadge
 				+ '</span>';
+
+			let scCell = '<span style="opacity:0.45;">-</span>';
+			if (isFail) {
+				scCell = '<div class="pw-fo-sc-cell">'
+					+ '<span class="pw-fo-sc-num tier-bad">0</span>'
+					+ '<span class="pw-fo-sc-bar"><span class="pw-fo-sc-fill tier-bad" style="width:0%;"></span></span>'
+					+ '</div>';
+			} else if (sc > 0) {
+				const tier = scoreTierClass(sc);
+				const barW = Math.min(100, Math.max(4, sc));
+				scCell = '<div class="pw-fo-sc-cell">'
+					+ '<span class="pw-fo-sc-num ' + tier + '">' + sc + '</span>'
+					+ '<span class="pw-fo-sc-bar"><span class="pw-fo-sc-fill ' + tier + '" style="width:' + barW + '%;"></span></span>'
+					+ '</div>';
+			}
+
+			let rttCell = '<span style="opacity:0.45;">-</span>';
+			if (ms > 0) {
+				rttCell = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + ' ms</span>';
+			} else if (isFail) {
+				rttCell = '<span class="pw-fo-rtt is-slow"><%:Timeout%></span>';
+			}
+
+			const emaCell = (ema > 0)
+				? ('<span style="opacity:0.88;">' + ema + ' ms</span>')
+				: '<span style="opacity:0.45;">-</span>';
+
+			let lossBizCell = '<span style="opacity:0.45;">-</span>';
+			if (isFail || ms > 0 || sc > 0 || loss > 0 || biz > 0) {
+				const lossPart = (loss > 0)
+					? ('<span class="pw-fo-rtt ' + (loss >= 20 ? 'is-slow' : 'is-mid') + '">' + loss + '%</span>')
+					: '<span style="opacity:0.72;">0%</span>';
+				const bizPart = (biz > 0)
+					? (' <span class="pw-fo-rtt is-mid" title="<%:Passive core outbound failures detected in runtime logs%>">⚠ ' + biz + '</span>')
+					: '<span style="opacity:0.45;"> / 0</span>';
+				lossBizCell = lossPart + bizPart;
+			}
+
+			let stateCell = '<span style="opacity:0.45;">-</span>';
+			if (isFail) {
+				stateCell = '<span class="pw-fo-rtt is-slow"><%:Timeout%></span>';
+			} else if (item.degraded || biz > 0) {
+				stateCell = '<span class="pw-fo-rtt is-mid"'
+					+ (biz > 0 ? ' title="<%:Passive core outbound failures detected in runtime logs%>"' : '')
+					+ '><%:Degraded%></span>';
+			} else if (ms > 0) {
+				stateCell = '<span class="pw-fo-rtt is-fast"><%:Healthy%></span>';
+			}
+
+			const trCls = isActive ? ' class="is-active"' : '';
+			tblRows += '<tr' + trCls + roStyle + clickAttr + ' title="' + escHtml(item.remark) + '">'
+				+ '<td style="opacity:0.65;">#' + (idx + 1) + '</td>'
+				+ '<td class="col-nm"><div style="display:flex;align-items:center;gap:6px;min-width:0;">'
+					+ '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">' + escHtml(item.remark) + '</span>'
+					+ (locBadge ? '<span style="flex-shrink:0;display:inline-flex;">' + locBadge + '</span>' : '')
+					+ (isActive ? '<span class="pw-fo-rtt is-fast" style="flex-shrink:0;"><%:Current%></span>' : '')
+				+ '</div></td>'
+				+ '<td>' + scCell + '</td>'
+				+ '<td>' + rttCell + '</td>'
+				+ '<td>' + emaCell + '</td>'
+				+ '<td>' + lossBizCell + '</td>'
+				+ '<td>' + stateCell + '</td>'
+				+ '</tr>';
 		});
+
 		if (res.backup_count > res.backup_preview.length) {
-			html += '<span class="pw-fo-chip" style="cursor:default;opacity:0.7;">+' + (res.backup_count - res.backup_preview.length) + '...</span>';
+			const restCnt = res.backup_count - res.backup_preview.length;
+			chipHtml += '<span class="pw-fo-chip" style="cursor:default;opacity:0.7;">+' + restCnt + '...</span>';
+			tblRows += '<tr style="cursor:default;"><td colspan="7" style="opacity:0.68;font-size:12px;">+' + restCnt + '...</td></tr>';
 		}
-		chipsEl.innerHTML = html;
+
+		if (chipsEl) {
+			chipsEl.innerHTML = chipHtml;
+		}
+		if (tableWrap) {
+			const prevScroll = tableWrap.scrollTop;
+			tableWrap.innerHTML = '<table class="pw-fo-score-tbl">'
+				+ '<colgroup>'
+					+ '<col style="width:46px;" />'
+					+ '<col />'
+					+ '<col style="width:94px;" />'
+					+ '<col style="width:92px;" />'
+					+ '<col style="width:90px;" />'
+					+ '<col style="width:116px;" />'
+					+ '<col style="width:86px;" />'
+				+ '</colgroup>'
+				+ '<thead><tr>'
+					+ '<th>#</th>'
+					+ '<th class="col-nm"><%:Node%></th>'
+					+ '<th><%:Overall Score%></th>'
+					+ '<th><%:Delay (ms)%></th>'
+					+ '<th><%:EMA Base%></th>'
+					+ '<th><%:Loss / Biz Err%></th>'
+					+ '<th><%:State%></th>'
+				+ '</tr></thead>'
+				+ '<tbody>' + tblRows + '</tbody>'
+				+ '</table>';
+			tableWrap.scrollTop = prevScroll;
+		}
 	}
 
 	function pollStatus() {
@@ -742,6 +885,15 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 			return false;
 		}
 		return true;
+	};
+
+	window.pwFoSetViewMode = function(mode) {
+		viewMode = (mode === "chips") ? "chips" : "table";
+		try {
+			if (window.localStorage) localStorage.setItem("kwl_fo_view_mode", viewMode);
+		} catch (e) {}
+		syncViewModeUI();
+		if (lastStatus) renderPreviewChips(lastStatus);
 	};
 
 	window.pwFoTogglePreview = function() {
@@ -807,6 +959,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 	};
 
 	document.addEventListener("DOMContentLoaded", function() {
+		syncViewModeUI();
 		pollStatus();
 		setInterval(function() {
 			if (document.visibilityState !== "hidden" && isFailoverTabVisible()) {
