@@ -995,7 +995,7 @@ local function try_compile_ruleset_srs(json_path, srs_path)
 	local cmd = string.format("%s rule-set compile -o %s %s >/dev/null 2>&1",
 		api.util.shellquote(sb_bin), api.util.shellquote(tmp_srs), api.util.shellquote(json_path))
 	local rc = api.sys.call(cmd)
-	if rc == 0 and (api.fs.stat(tmp_srs, "size") or 0) > 8 then
+	if rc == 0 and validate_ruleset_file_integrity(tmp_srs, "binary") then
 		os.rename(tmp_srs, srs_path)
 		return true
 	end
@@ -3152,7 +3152,7 @@ function build_singbox_simple(ctx)
 		if ips.is_private then ip_is_private = true end
 
 		for _, inline_drs in ipairs(doms.rulesets) do
-			local spec = parse_ruleset_spec(base, inline_drs, gh_proxy, false)
+			local spec = parse_ruleset_spec(base, inline_drs, false)
 			local tag, cat = register_ruleset(inline_drs)
 			if tag == "__ip_is_private__" then
 				ip_is_private = true

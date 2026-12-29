@@ -5,6 +5,7 @@ if not data.node or not data.node[".name"] then
 end
 
 local api = m.api
+local appname = api.appname
 local util = require "luci.util"
 local ok_xml, luci_xml = pcall(require, "luci.xml")
 local pcdata = (ok_xml and luci_xml and luci_xml.pcdata) or util.pcdata
@@ -645,6 +646,8 @@ m:appendTemplate("/include/simple_shunt_options", {
 	extedit_base = api.url("simple_shunt_rules"),
 	from_query = from_query,
 	is_active_shunt = is_global_running,
+	block_browser_doh = (m:get("@global[0]", "block_browser_doh") == "1"),
+	is_returnhome = is_returnhome,
 	drawer_node_opts = drawer_node_opts,
 	rule_shadow_meta = rule_shadow_meta,
 })

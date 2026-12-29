@@ -43,6 +43,7 @@ local arg1 = arg[1]
 local arg2 = arg[2]
 local arg3 = arg[3]
 
+local rule_t0_ms = (api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)
 local nftable_name = "inet kwall"
 local rule_path = "/usr/share/kwall/rules"
 local reboot = 0
@@ -118,6 +119,7 @@ local BUILTIN_RULE_SOURCES = {
 }
 local asset_location = uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
 asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
+local log = function(...) api.log(...) end
 local tmpfs_asset_dir = "/tmp/etc/kwall_assets/"
 local FLASH_SAFE_RESERVE_BYTES = 1048576
 local backup_path = "/tmp/kwall_bak_v2ray/"
@@ -253,7 +255,7 @@ if arg3 == "cron" then
 	arg2 = nil
 end
 
-local log = function(...)
+log = function(...)
 	local msg = table.concat({...}, " ")
 	if msg:find("发生错误") or msg:find("失败") or msg:find("异常") then
 		rule_had_error = true
@@ -1367,6 +1369,27 @@ end
 
 log("规则更新完毕...\n")
 write_rule_state(rule_had_error and "error" or (rule_had_warn and "warn" or "ok"))
+if api.append_cron_ledger and (not is_auto_sync or reboot == 1 or rule_had_error) then
+	local r_dur_ms = math.max(1, ((api.read_monotonic_uptime_ms and api.read_monotonic_uptime_ms()) or ((os.time() or 0) * 1000)) - rule_t0_ms)
+	local r_st = rule_had_error and "error" or (rule_had_warn and "warn" or (reboot == 1 and "ok" or "unchanged"))
+	local chg_list = {}
+	for k, v in pairs(changed_rules or {}) do
+		if v then chg_list[#chg_list + 1] = tostring(k) end
+	end
+	table.sort(chg_list)
+	local r_sum = rule_had_error and "部分规则拉取或校验失败，已保留本地旧缓存"
+		or (reboot == 1 and ("检测到新版本并完成更新" .. (#chg_list > 0 and (" (" .. table.concat(chg_list, ", ") .. ")") or ""))
+		or "所有已启用规则集均为最新版本（304 / 无变动）")
+	pcall(api.append_cron_ledger, {
+		ts = os.time() or 0,
+		task = "rule",
+		trigger = (arg3 == "cron") and "cron" or (is_auto_sync and "auto" or "manual"),
+		target = "分流规则集",
+		duration_ms = r_dur_ms,
+		status = r_st,
+		summary = r_sum,
+	})
+end
 if rule_had_error then
 	pcall(api.record_logbook_event, "rule.update", "error", "rules", "部分分流规则集拉取或校验失败，已保留本地旧版本规则继续运行。", false)
 elseif reboot == 1 then
