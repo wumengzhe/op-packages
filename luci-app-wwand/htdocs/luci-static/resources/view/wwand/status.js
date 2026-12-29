@@ -30,7 +30,7 @@ var fmtRate = fmt.fmtRate;
 var dBm = fmt.dBm;
 var dB = fmt.dB;
 var tbl = fmt.tbl;
-var renderWarnings = fmt.renderWarnings;
+var renderWarnings = fmt.renderWarnings.bind(fmt);
 
 /* Band/frequency helpers come from the shared wwand.bands module. */
 
