@@ -603,18 +603,10 @@ html[data-darkmode="true"] .vt-app {
    details' banner above the head, as high as its close button, which
    goes to the end. The text is the link, as high as the line for a
    finger, and wraps where a phone has no room for it in one line */
-.vt-app .vt-banner.vt-news { margin: 0 0 var(--vt-sp-4); padding: 0 0 0 .625rem; display:none; }
+.vt-app .vt-banner.vt-news { margin: 0 0 var(--vt-sp-4); padding: 0 0 0 .625rem; }
 .vt-app .vt-news .vt-link { align-self: stretch; min-width: 0; padding: .25rem 0; white-space: normal; }
 .vt-app .vt-news .vt-icon-action { margin-left: auto; }
-header::after {
-	height:0 !important;	
-}
-h2, h3{
-	background-color:transparent;
-}
-header.bg-primary {
-    background:none !important;
-}
+
 .vt-app .vt-head {
 	display: flex; align-items: center; gap: .875rem;
 	margin: .125rem 0 var(--vt-sp-4);
