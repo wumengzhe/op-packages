@@ -6,7 +6,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rddns
 PKG_VERSION:=2026.12.30-r1
-PKG_RELEASE:=1
+PKG_RELEASE:=2
+RDDNS_TAG:=v2026.12.30-r1
 
 ifeq ($(ARCH),x86_64)
 	RDDNS_ARCH:=amd64
@@ -21,8 +22,8 @@ ifeq ($(ARCH),arm)
 	PKG_HASH:=skip
 endif
 
-PKG_SOURCE:=rddnsd-v$(PKG_VERSION)-linux-$(RDDNS_ARCH).tar.gz
-PKG_SOURCE_URL:=https://github.com/0x5826/rddns/releases/download/v$(PKG_VERSION)/
+PKG_SOURCE:=rddnsd-$(RDDNS_TAG)-linux-$(RDDNS_ARCH).tar.gz
+PKG_SOURCE_URL:=https://github.com/0x5826/rddns/releases/download/$(RDDNS_TAG)/
 
 PKG_MAINTAINER:=Dante <dante@seckv.com>
 PKG_LICENSE:=MIT
