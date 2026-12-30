@@ -55,6 +55,21 @@ LOCK_PREFIX = "/var/lock/" .. c_config
 LOG_FILE = "/tmp/log/" .. c_config .. ".log"
 PROC_MEMINFO_PATH = "/proc/meminfo"
 
+function is_fakedns_enabled(shunt_node, cur_uci)
+	local rf
+	if cur_uci and type(cur_uci.get) == "function" then
+		rf = cur_uci:get(c_config, "@global[0]", "remote_fakedns")
+	else
+		rf = uci_get_c("@global[0]", "remote_fakedns")
+	end
+	if rf == "1" then return true end
+	if rf == "0" then return false end
+	if type(shunt_node) == "table" and shunt_node.fakedns == "1" then
+		return true
+	end
+	return false
+end
+
 function get_mem_available_kb()
 	local raw = PROC_MEMINFO_PATH and fs.access(PROC_MEMINFO_PATH) and fs.readfile(PROC_MEMINFO_PATH) or nil
 	if not raw or raw == "" then return nil end
@@ -3661,13 +3676,26 @@ function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name
 			end
 		end
 	end)
+	local shunt_had_fakedns = false
 	cur:foreach(cfg, "nodes", function(nd)
 		local sid = nd[".name"]
 		if sid and cur:get(cfg, sid, "default_fakedns") ~= nil then
 			cur:delete(cfg, sid, "default_fakedns")
 			client_changed = true
 		end
+		if nd.protocol == "_shunt" and nd.fakedns == "1" then
+			shunt_had_fakedns = true
+		end
 	end)
+	if shunt_had_fakedns then
+		cur:foreach(cfg, "global", function(gl)
+			local gsid = gl[".name"]
+			if gsid and cur:get(cfg, gsid, "remote_fakedns") == nil then
+				cur:set(cfg, gsid, "remote_fakedns", "1")
+				client_changed = true
+			end
+		end)
+	end
 	cur:foreach(cfg, "simple_shunt_rule", function(sr)
 		local sid = sr[".name"]
 		if sid and cur:get(cfg, sid, "fakedns") ~= nil then
@@ -7125,7 +7153,7 @@ function build_hot_reload_state(custom_uci)
 	end
 	if is_shunt and gn then
 		local tk = (tostring(gn.simple_takeover or "1") ~= "0") and "1" or "0"
-		local fd = (tostring(gn.fakedns or "0") == "1") and "1" or "0"
+		local fd = is_fakedns_enabled(gn, cur_uci) and "1" or "0"
 		local is_rh_cur = (tostring(cur_uci:get(c_config, "@global[0]", "network_mode") or "") == "returnhome")
 		local kb_mode = tostring(gn.simple_kernel_bypass or "auto")
 		local kb_bool = false
@@ -7144,7 +7172,7 @@ function build_hot_reload_state(custom_uci)
 								break
 							end
 							local has_s = (type(r.sources) == "table" and #r.sources > 0) or (type(r.sources) == "string" and r.sources:match("%S") ~= nil)
-							if has_s and not (fd == "1" and tostring(r.fakedns or "0") == "1") then
+							if has_s and fd ~= "1" then
 								kb_bool = false
 								break
 							end

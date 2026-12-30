@@ -719,10 +719,10 @@ local function diag_domain()
 		local simple_util = require "luci.kwall.util_simple_shunt"
 		local snode = uci_get(g_node) or {}
 		local eff_def = simple_util.get_effective_default_node(snode)
-		local global_fake = (snode.fakedns == "1")
+		local global_fake = api.is_fakedns_enabled(snode)
 		local takeover = ((snode.simple_takeover or "1") ~= "0")
 		local def_lbl_shunt, def_v_shunt, def_id_shunt = resolve_target_display(eff_def, nil, "_direct")
-		local def_fake = global_fake and (snode.default_fakedns == "1") and (def_v_shunt == "proxy")
+		local def_fake = global_fake and (def_v_shunt == "proxy")
 		local function apply_cl_hit(cl_hit)
 			if not cl_hit then return false end
 			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" and takeover then
@@ -767,7 +767,7 @@ local function diag_domain()
 					dns_channel = i18n.translate("Direct DNS")
 				elseif verdict == "block" then
 					dns_channel = "NOERROR (" .. i18n.translate("Blackhole (Block)") .. ")"
-				elseif global_fake and r.fakedns == "1" then
+				elseif global_fake then
 					dns_channel = "FakeDNS (198.18.0.0/16)"
 				else
 					dns_channel = i18n.translate("Remote DNS")

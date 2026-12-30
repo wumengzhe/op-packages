@@ -3210,7 +3210,7 @@ function gen_config(var)
 		end
 
 		if node and node.protocol == "_shunt" then
-			inner_fakedns = node.fakedns or "0"
+			inner_fakedns = api.is_fakedns_enabled(node) and "1" or "0"
 			local simple_util = require "luci.kwall.util_simple_shunt"
 			local spl_res = simple_util.build_singbox_simple({
 				flag = flag,

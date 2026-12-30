@@ -186,17 +186,18 @@ local simple_json = self.simple_map_json or "{}"
 		}
 
 		function getUnderlayRows() {
-			const dnsDiv = document.querySelector('div.cbi-value[id$="-_div_dns"]');
-			if (!dnsDiv || !dnsDiv.parentElement) return { fwdDiv: null, rows: [] };
+			const rawBar = document.querySelector('div.cbi-value[id$="-_underlay_bar"]') || document.getElementById("pw_simple_underlay_bar");
+			const anchor = rawBar ? (rawBar.classList.contains("cbi-value") ? rawBar : (rawBar.closest(".cbi-value") || rawBar)) : null;
+			if (!anchor || !anchor.parentElement) return { fwdDiv: null, rows: [] };
 			const rows = [];
-			let cur = dnsDiv;
+			let cur = anchor.nextElementSibling;
 			while (cur) {
 				if (cur.nodeType === 1 && cur.classList && cur.classList.contains("cbi-value") && cur.id !== "pw_simple_underlay_bar" && !/-_underlay_bar$/.test(cur.id || "")) {
 					rows.push(cur);
 				}
 				cur = cur.nextElementSibling;
 			}
-			return { fwdDiv: dnsDiv, rows: rows };
+			return { fwdDiv: anchor, rows: rows };
 		}
 
 		function ensureUnderlayBar(fwdDiv) {
@@ -575,11 +576,8 @@ local simple_json = self.simple_map_json or "{}"
 				obs.observe(hiddenSel, { childList: true, subtree: true, attributes: true });
 			}
 			if (userExpandedUnderlay) {
-				const h = (window.location.hash || "").toLowerCase();
-				const exp = (new URLSearchParams(window.location.search || "").get("expand") || "").toLowerCase();
-				const targetDiv = (h === "#dns" || exp === "dns")
-					? document.querySelector('div.cbi-value[id$="-_div_dns"]')
-					: document.querySelector('div.cbi-value[id$="-_div_dns"]');
+				const targetDiv = document.getElementById("pw_simple_underlay_bar")
+					|| document.querySelector('div.cbi-value[id$="-_underlay_bar"]');
 				if (targetDiv) {
 					setTimeout(function() {
 						try { targetDiv.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}

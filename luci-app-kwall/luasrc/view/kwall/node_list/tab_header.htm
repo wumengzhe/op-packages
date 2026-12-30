@@ -260,7 +260,7 @@ local sub_count = tonumber(self.sub_count) or 0
 			// 1. Subscription Health Cards
 			var subs = data.subscriptions || [];
 			window._pwOvSubsCache = subs;
-				window._pwGlobalPostWf = d.global_post_update_workflow || "1";
+			window._pwGlobalPostWf = data.global_post_update_workflow || "1";
 			window._pwOvServiceRunning = !!data.service_running;
 			html += '<div class="pw-ov-sec-title" style="margin-top:0;">'
 				+ '<span>📡 <%:Subscription Health Cards%> (' + subs.length + ')</span>'

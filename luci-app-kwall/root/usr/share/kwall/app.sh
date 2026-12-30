@@ -693,7 +693,9 @@ start_global() {
 			DNS_MODE="sing-box"
 		}
 
-		[ "$protocol" = "_shunt" ] && [ "$(config_n_get $NODE fakedns)" = "1" ] && {
+		local _shunt_eff_fakedns="$(config_n_get @global[0] remote_fakedns "")"
+		[ -z "$_shunt_eff_fakedns" ] && [ "$protocol" = "_shunt" ] && _shunt_eff_fakedns="$(config_n_get $NODE fakedns 0)"
+		[ "$protocol" = "_shunt" ] && [ "$_shunt_eff_fakedns" = "1" ] && {
 			USE_FAKEDNS=1
 			GLOBAL_SHUNT_NODE_FAKEDNS=1
 		}

@@ -82,6 +82,15 @@ end
 
 function m.on_before_save(self)
 	apply_node_group_reorder(self)
+	local vm_form = luci.http.formvalue("pw_nl_view_mode")
+	if vm_form == "grid" or vm_form == "table" then
+		local gother_id = "@global_other[0]"
+		self:foreach("global_other", function(go)
+			gother_id = go[".name"]
+			return false
+		end)
+		self:set(gother_id, "node_list_view", vm_form)
+	end
 	local d_val = self:get(gsub_sec_id, "filter_discard_list")
 	local k_val = self:get(gsub_sec_id, "filter_keep_list")
 	self:set(gsub_sec_id, "filter_keyword_mode", compute_filter_mode(d_val, k_val))

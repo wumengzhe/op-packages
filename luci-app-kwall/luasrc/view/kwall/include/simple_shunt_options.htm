@@ -14,6 +14,7 @@ local is_active_shunt = self.is_active_shunt and true or false
 local block_browser_doh = self.block_browser_doh and true or false
 local is_returnhome = self.is_returnhome and true or false
 local drawer_node_opts = self.drawer_node_opts or {}
+local drawer_fb_opts = self.drawer_fb_opts or {}
 -%>
 <style>
 .shunt_hidden {
@@ -313,6 +314,12 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				<label class="pw-dr-lbl"><span><%:Auto Pool Match Keyword%></span></label>
 				<input id="pw_dr_auto_kw" class="cbi-input-text" type="text" placeholder="<%:e.g. IEPL|BGP|Game (use | for multiple keywords)%>" />
 			</div>
+			<div id="pw_dr_fb_wrap" class="pw-dr-field" style="display:none;">
+				<label class="pw-dr-lbl"><span><%:Fallback Nodes (Ordered Failover)%></span></label>
+				<div id="pw_dr_fb_chips" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;"></div>
+				<select id="pw_dr_fb_add" class="cbi-input-select" onchange="window.pwAddDrawerFallback(this.value);this.value='';"></select>
+			</div>
+			<div id="pw_dr_fb_hint" style="display:none;font-size:11.5px;opacity:0.74;padding:5px 9px;border-radius:6px;border:1px dashed rgba(127,127,127,0.26);background:rgba(127,127,127,0.04);"></div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:6px 10px;border-radius:7px;background:rgba(127,127,127,0.06);">
 				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
 					<input id="pw_dr_enabled" type="checkbox" checked="checked" /> <span><%:Enable%></span>
@@ -464,6 +471,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		const RULE_DEL_URL = "<%=api.url('shunt_rule_delete')%>";
 		const LAN_DEV_URL = "<%=api.url('lan_devices_list')%>";
 		const DRAWER_NODE_OPTS = <%=(json.stringify(drawer_node_opts)):gsub("</", "<\\/")%>;
+		const DRAWER_FB_OPTS = <%=(json.stringify(drawer_fb_opts)):gsub("</", "<\\/")%>;
 		const RULE_SHADOW_META = <%=(json.stringify(rule_shadow_meta or {})):gsub("</", "<\\/")%>;
 
 		let drCurrentId = "";
@@ -472,6 +480,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		let drInsertBeforeName = "";
 		let drCatalog = [];
 		let drSelectedRs = new Set();
+		let drFallbackIds = [];
 		let drLanDevices = [];
 
 		function escHtml(s) {
@@ -513,11 +522,118 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			window.pwSyncDrawerOutboundUi();
 		}
 
+		function findFbNodeLabel(nid) {
+			for (let i = 0; i < DRAWER_FB_OPTS.length; i++) {
+				if (DRAWER_FB_OPTS[i].key === nid) return DRAWER_FB_OPTS[i].label || nid;
+			}
+			for (let i = 0; i < DRAWER_NODE_OPTS.length; i++) {
+				if (DRAWER_NODE_OPTS[i].key === nid) return DRAWER_NODE_OPTS[i].label || nid;
+			}
+			return nid;
+		}
+
+		window.pwRenderDrawerFallbacks = function() {
+			const sel = document.getElementById("pw_dr_node");
+			const primary = (sel && sel.value) || "_default";
+			drFallbackIds = (drFallbackIds || []).filter(function(id, idx, arr) {
+				return id && id !== primary && id.indexOf("_") !== 0 && arr.indexOf(id) === idx;
+			});
+			const chipsBox = document.getElementById("pw_dr_fb_chips");
+			if (chipsBox) {
+				if (!drFallbackIds.length) {
+					chipsBox.innerHTML = '<span style="font-size:12px;opacity:0.65;"><%:No dedicated fallback nodes added yet (optional).%></span>';
+				} else {
+					chipsBox.innerHTML = drFallbackIds.map(function(nid, idx) {
+						const upBtn = idx > 0
+							? '<button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.78;padding:0 2px;" title="↑" onclick="window.pwMoveDrawerFallback(' + idx + ',-1)">↑</button>'
+							: '';
+						const dnBtn = idx < drFallbackIds.length - 1
+							? '<button type="button" class="pw-bare-btn" style="cursor:pointer;opacity:0.78;padding:0 2px;" title="↓" onclick="window.pwMoveDrawerFallback(' + idx + ',1)">↓</button>'
+							: '';
+						return '<span class="pw-dr-chip is-on" style="cursor:default;gap:5px;">'
+							+ '<span style="opacity:0.72;font-size:11px;">#' + (idx + 1) + '</span> '
+							+ escHtml(findFbNodeLabel(nid)) + ' ' + upBtn + dnBtn
+							+ '<button type="button" class="pw-bare-btn" style="cursor:pointer;font-weight:700;opacity:0.85;padding:0 2px;" onclick="window.pwRemoveDrawerFallback(' + idx + ')">×</button>'
+							+ '</span>';
+					}).join("");
+				}
+			}
+			const addSel = document.getElementById("pw_dr_fb_add");
+			if (addSel) {
+				const chosen = new Set(drFallbackIds);
+				chosen.add(primary);
+				let html = '<option value=""><%:+ Add fallback node...%></option>';
+				const byGrp = {};
+				const grpOrder = [];
+				DRAWER_FB_OPTS.forEach(function(item) {
+					if (!item || !item.key || chosen.has(item.key)) return;
+					const g = item.group || "";
+					if (!g) {
+						html += '<option value="' + escHtml(item.key) + '">' + escHtml(item.label) + '</option>';
+					} else {
+						if (!byGrp[g]) { byGrp[g] = []; grpOrder.push(g); }
+						byGrp[g].push(item);
+					}
+				});
+				grpOrder.forEach(function(g) {
+					html += '<optgroup label="' + escHtml(g) + '">';
+					byGrp[g].forEach(function(item) {
+						html += '<option value="' + escHtml(item.key) + '">' + escHtml(item.label) + '</option>';
+					});
+					html += '</optgroup>';
+				});
+				addSel.innerHTML = html;
+				addSel.value = "";
+			}
+		};
+
+		window.pwAddDrawerFallback = function(nid) {
+			if (!nid) return;
+			if (drFallbackIds.indexOf(nid) === -1) drFallbackIds.push(nid);
+			window.pwRenderDrawerFallbacks();
+		};
+
+		window.pwMoveDrawerFallback = function(idx, delta) {
+			const dst = idx + delta;
+			if (idx < 0 || idx >= drFallbackIds.length || dst < 0 || dst >= drFallbackIds.length) return;
+			const tmp = drFallbackIds[idx];
+			drFallbackIds[idx] = drFallbackIds[dst];
+			drFallbackIds[dst] = tmp;
+			window.pwRenderDrawerFallbacks();
+		};
+
+		window.pwRemoveDrawerFallback = function(idx) {
+			if (idx < 0 || idx >= drFallbackIds.length) return;
+			drFallbackIds.splice(idx, 1);
+			window.pwRenderDrawerFallbacks();
+		};
+
 		window.pwSyncDrawerOutboundUi = function() {
 			const sel = document.getElementById("pw_dr_node");
+			const val = (sel && sel.value) || "_default";
 			const kwWrap = document.getElementById("pw_dr_kw_wrap");
-			if (kwWrap && sel) {
-				kwWrap.style.display = (sel.value === "_auto_keyword") ? "" : "none";
+			if (kwWrap) {
+				kwWrap.style.display = (val === "_auto_keyword") ? "" : "none";
+			}
+			const isSpecial = isSpecialShuntTarget(val, false);
+			const fbWrap = document.getElementById("pw_dr_fb_wrap");
+			const fbHint = document.getElementById("pw_dr_fb_hint");
+			if (fbWrap) {
+				fbWrap.style.display = isSpecial ? "none" : "";
+			}
+			if (!isSpecial) {
+				window.pwRenderDrawerFallbacks();
+				if (fbHint) fbHint.style.display = "none";
+			} else if (fbHint) {
+				if (val === "_default") {
+					fbHint.textContent = "💡 <%:Follows Default Outbound & its fallback nodes; select a specific proxy node above to configure dedicated rule fallbacks.%>";
+					fbHint.style.display = "";
+				} else if (val === "_ai_sticky" || val.indexOf("_auto_") === 0) {
+					fbHint.textContent = "⚡ <%:Dynamic pool automatically fails over across matching nodes without manual fallback setup.%>";
+					fbHint.style.display = "";
+				} else {
+					fbHint.style.display = "none";
+				}
 			}
 		};
 
@@ -717,6 +833,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				document.getElementById("pw_dr_rs_urls").value = (r.rule_set_urls || []).join("\n");
 				document.getElementById("pw_dr_port").value = r.port || "";
 				document.getElementById("pw_dr_network").value = r.network || "tcp,udp";
+				drFallbackIds = Array.isArray(r.fallback_nodes) ? r.fallback_nodes.slice() : [];
 				populateDrawerNodeSelect(r.node || (focusDevice ? "_direct" : "_default"));
 				window.pwRenderRuleSetChips();
 				window.pwRefreshDeviceChipHighlights();
@@ -881,6 +998,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				remarks: (document.getElementById("pw_dr_remarks").value || "").trim(),
 				node: document.getElementById("pw_dr_node").value || "_default",
 				auto_keyword: (document.getElementById("pw_dr_auto_kw").value || "").trim(),
+				fallback_nodes: isSpecialShuntTarget(document.getElementById("pw_dr_node").value || "_default", false) ? [] : drFallbackIds.slice(),
 				enabled: document.getElementById("pw_dr_enabled").checked ? "1" : "0",
 				invert: document.getElementById("pw_dr_invert").checked ? "1" : "0",
 				warp_exit: document.getElementById("pw_dr_warp_exit")?.checked ? "1" : "0",
@@ -980,7 +1098,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		const ADV_OPTS = [
 			"type", "simple_takeover", "simple_kernel_bypass",
-			"domainStrategy", "domainMatcher", "fakedns", "_spl_fakeip_bypass_presets",
+			"domainStrategy", "domainMatcher",
 			"health_check_interval", "failback_tolerance",
 			"_div_spl_rs", "ruleset_url_base", "ruleset_update_interval"
 		];
@@ -1104,7 +1222,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		function syncSimpleHeaderDepends() {
 			const defVal = readCbiValue("<%=section_id%>", "default_node", "_direct") || "_direct";
 			const isProxyDef = !isSpecialShuntTarget(defVal, false);
-			const isFakeOn = readCbiChecked("<%=section_id%>", "fakedns", false);
 			const isTakeoverOn = readCbiChecked("<%=section_id%>", "simple_takeover", true);
 
 			const fbRow = findSimpleRow("default_fallback_nodes");
@@ -1125,9 +1242,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				const row = findSimpleRow(opt);
 				if (!row) return;
 				let hide = false;
-				if (opt === "_spl_fakeip_bypass_presets") {
-					hide = !isFakeOn;
-				} else if (opt === "simple_kernel_bypass") {
+				if (opt === "simple_kernel_bypass") {
 					hide = !isTakeoverOn;
 				} else if (opt === "ruleset_update_interval") {
 					hide = isLocalRs;
@@ -1136,7 +1251,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				row.style.display = hide ? "none" : "";
 			});
 
-			return isFakeOn;
+			return false;
 		}
 
 		function syncSimpleRow(row, isFakeOn) {
@@ -1150,7 +1265,32 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				const hideFb = isSpecialShuntTarget(val, false);
 				fbMain.classList.toggle("shunt_hidden", hideFb);
 				const fbTd = fbMain.closest && fbMain.closest(".td, td");
-				if (fbTd) fbTd.classList.toggle("pw-cell-na", hideFb);
+				if (fbTd) {
+					fbTd.classList.toggle("pw-cell-na", hideFb);
+					let naHint = fbTd.querySelector(".pw-fb-na-hint");
+					if (hideFb) {
+						if (!naHint) {
+							naHint = document.createElement("div");
+							naHint.className = "pw-fb-na-hint";
+							naHint.style.cssText = "display:flex;align-items:center;min-height:32px;";
+							fbTd.appendChild(naHint);
+						}
+						const kind = (val === "_default") ? "def" : ((val === "_ai_sticky" || val.indexOf("_auto_") === 0) ? "pool" : "na");
+						if (naHint.getAttribute("data-kind") !== kind) {
+							naHint.setAttribute("data-kind", kind);
+							if (kind === "def") {
+								naHint.innerHTML = '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="font-size:11.5px;opacity:0.86;cursor:pointer;" title="<%:Inherits Default Outbound & Default Fallback Nodes above (select a specific proxy node on the left to configure dedicated rule fallbacks)%>" onclick="if(window.pwScrollToDefaultOutbound)window.pwScrollToDefaultOutbound()">↑ <%:Follows Default Fallbacks%></button>';
+							} else if (kind === "pool") {
+								naHint.innerHTML = '<span class="pw-pill pw-pill-blue" style="font-size:11.5px;opacity:0.88;" title="<%:Dynamic pool automatically benchmarks and fails over across matching nodes (select a specific proxy node on the left for manual fallback order)%>">⚡ <%:Auto-Pool Failover%></span>';
+							} else {
+								naHint.innerHTML = '<span style="font-size:12px;opacity:0.52;" title="<%:Select a specific proxy node on the left to configure fallback nodes%>">— <%:Select proxy node to set%></span>';
+							}
+						}
+						naHint.style.display = "flex";
+					} else if (naHint) {
+						naHint.style.display = "none";
+					}
+				}
 			}
 
 

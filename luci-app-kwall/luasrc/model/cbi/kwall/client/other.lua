@@ -436,27 +436,39 @@ o = s_global:taboption("adv", Flag, "flush_set_on_reboot", translate("Clear NFTS
 o.default = "0"
 
 if has_singbox then
-	if not is_simple_dns_takeover then
-		o = s_global:taboption("adv", Flag, "remote_fakedns", '<span style="color:#FF8C00;font-weight:600;">FakeDNS</span> ' .. translate("Main switch"),
-			translate("Return virtual FakeIP (198.18.0.0/16) immediately for proxied domains to eliminate remote DNS round-trip latency; direct rules and the scene presets below always resolve real IPs."))
-		o.default = "0"
-		o.rmempty = false
-		o.write = function(self, section, value)
-			local nv = (tostring(value or "0") == "1") and "1" or "0"
-			Flag.write(self, section, nv)
-			if m:get("simpleshunt") then
-				m:set("simpleshunt", "fakedns", nv)
-			end
+	o = s_global:taboption("adv", Flag, "remote_fakedns", '<span style="color:#FF8C00;font-weight:600;">FakeDNS</span> ' .. translate("Main switch"),
+		translate("Return virtual FakeIP (198.18.0.0/16) immediately for all proxied channels and proxy default outbound to eliminate remote DNS round-trip latency; direct rules and the scene presets below always resolve real IPs."))
+	o.default = "0"
+	o.rmempty = false
+	o.cfgvalue = function(self, section)
+		local v = m:get(section, "remote_fakedns")
+		if v == "1" or v == "0" then return v end
+		if m:get("simpleshunt") and m:get("simpleshunt", "fakedns") == "1" then
+			return "1"
+		end
+		return self.default
+	end
+	o.write = function(self, section, value)
+		local nv = (tostring(value or "0") == "1") and "1" or "0"
+		Flag.write(self, section, nv)
+		if m:get("simpleshunt") then
+			m:set("simpleshunt", "fakedns", nv)
+			m:del("simpleshunt", "default_fakedns")
+		end
+	end
+	o.remove = function(self, section)
+		Flag.write(self, section, "0")
+		if m:get("simpleshunt") then
+			m:set("simpleshunt", "fakedns", "0")
+			m:del("simpleshunt", "default_fakedns")
 		end
 	end
 
 	o = s_global:taboption("adv", MultiValue, "fakeip_bypass_presets", translate("Always-Real-IP Scene Presets (Bypass FakeIP)"),
 		translate("Force real IP DNS answers for latency/STUN/certificate-sensitive services while keeping FakeIP fast routing for everything else (zero stock rule file modification)."))
 	o.widget = "checkbox"
-	if not is_simple_dns_takeover then
-		o:depends("remote_fakedns", "1")
-		api.preserve_when_hidden(o, "remote_fakedns", "1")
-	end
+	o:depends("remote_fakedns", "1")
+	api.preserve_when_hidden(o, "remote_fakedns", "1")
 	o:value("game_console", "🎮 " .. translate("Console Gaming & STUN (Switch / PS5 / Xbox / Steam)"))
 	o:value("voice_webrtc", "📞 " .. translate("Google Voice / WebRTC / Discord STUN"))
 	o:value("apple_push", "🍎 " .. translate("Apple Push / Time / GS Activation"))

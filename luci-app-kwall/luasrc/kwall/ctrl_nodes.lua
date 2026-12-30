@@ -3431,7 +3431,27 @@ local function sub_retry_via_proxy()
 	http_write_json({ ok = true, section = sid, access_mode = "proxy" })
 end
 
+local function save_node_list_pref()
+	local vm = api.trim(http.formvalue("view_mode") or "")
+	if vm ~= "grid" and vm ~= "table" then
+		http_write_json({ ok = false, message = i18n.translate("Invalid view mode.") })
+		return
+	end
+	local gother_id = nil
+	uci_foreach("global_other", function(s)
+		gother_id = s[".name"]
+		return false
+	end)
+	if not gother_id or gother_id == "" then
+		gother_id = uci:add(c_config, "global_other")
+	end
+	uci_set(gother_id, "node_list_view", vm)
+	local chg = persist_uci_without_procd_reload()
+	http_write_json({ ok = true, view_mode = vm, uci_changes_count = chg })
+end
+
 M.toggle_node_fav = toggle_node_fav
+M.save_node_list_pref = save_node_list_pref
 M.clean_timeout_nodes = clean_timeout_nodes
 M.preview_batch_group = preview_batch_group
 local function dangling_refs_action()

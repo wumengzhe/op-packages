@@ -112,6 +112,14 @@ local function sync_global_dns_for_shunt(map_obj)
 end
 
 function m.on_before_save(self)
+	if http.formvalue("pw_pin_lists_dirty") == "1" then
+		local raw_cl = http.formvalue("pw_pin_lists_payload") or ""
+		local parsed_cl = (raw_cl ~= "") and api.jsonc.parse(raw_cl) or nil
+		if type(parsed_cl) == "table" and simple_util.apply_pin_lists_to_uci then
+			parsed_cl.allow_skip_invalid = true
+			simple_util.apply_pin_lists_to_uci(self.uci, parsed_cl)
+		end
+	end
 	if self:get(current_node_id, "protocol") ~= "_shunt" then
 		self:set(current_node_id, "protocol", "_shunt")
 	end
@@ -153,11 +161,21 @@ s.addremove = false
 s.dynamic = false
 s.description = api.get_singbox_version_alert_html()
 
-s:tab("rules", translate("Shunt Rules"))
+s:tab("rules", translate("Simple Shunt"))
+s:tab("pin_lists", translate("Custom Shunt Lists"))
 s:tab("topology", translate("Shunt Topology"))
 s:tab("params", translate("Shunt Parameters"))
-local _req_spl_tab = http.formvalue("tab")
-s.selected_tab = (_req_spl_tab == "params" and "params") or (_req_spl_tab == "topology" and "topology") or "rules"
+local _req_spl_tab = http.formvalue("tab") or ""
+local _open_lists_req = (http.formvalue("open_lists") == "1")
+if _req_spl_tab == "params" then
+	s.selected_tab = "params"
+elseif _req_spl_tab == "topology" then
+	s.selected_tab = "topology"
+elseif _req_spl_tab == "pin_lists" or _open_lists_req then
+	s.selected_tab = "pin_lists"
+else
+	s.selected_tab = "rules"
+end
 
 local o_topo = s:taboption("topology", DummyValue, "_shunt_topology_canvas", "")
 o_topo.template = m:template_path("/include/shunt_topology")
@@ -298,7 +316,6 @@ o_banner.cfgvalue = function()
 		end
 		local is_single_node_active = (global_enabled and g_sec and g_sec.protocol ~= "_shunt")
 		if is_single_node_active then
-			pill_txt = translate("Single-Node Mode (Custom Rules Shared)")
 			local chn_m = m:get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
 			local tcp_m = m:get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
 			local p_lbl
@@ -314,9 +331,9 @@ o_banner.cfgvalue = function()
 				end
 			end
 			g_name = g_name .. " (" .. p_lbl .. ")"
-			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Multi-channel rule-sets are paused in Single-Node mode, while custom domains and IPs inside enabled rules below remain active as your global Direct / Proxy / Block lists. Click 'Save & Apply' to keep Single-Node mode, or 'Save & Switch to Simple Shunt' to enable full multi-channel shunting.")
+			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Click 'Save & Switch to Simple Shunt' at the bottom right to activate Simple Shunt.")
 		else
-			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Custom domains and IPs inside enabled rules below are shared across Single-Node and Simple Shunt modes. Click the button at the bottom right to save and switch to Simple Shunt mode.")
+			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Adjust rules below if needed, then click the button at the bottom right to save all settings on this page and switch to Simple Shunt mode.")
 		end
 		local btn_title = (not global_enabled and normal_count > 0)
 			and translate("Save & Enable Simple Shunt")
@@ -484,6 +501,7 @@ o_banner.cfgvalue = function()
 	local st2_sub = is_hybrid
 		and translate("Hybrid Mode (Custom Lists Active)")
 		or string.format(translate("Core Native (%d entries active)"), cl_total)
+	local st3_title = translate("Custom & Scenario Shunt Rules")
 	local st3_sub = string.format(translate("%d / %d channels · Top-down match"), enabled_rules, total_rules)
 	local st4_sub
 	if is_rh then
@@ -1079,6 +1097,7 @@ o_banner.cfgvalue = function()
 						}
 						var fastTag = (res.reload_mode === "fast_core" || res.reload_mode === "hot_switch" || res.reload_mode === "hot_kernel") ? (" · ⚡ " + %s) : "";
 						if (window.pwToast) window.pwToast("✓ " + (res.summary || targetVal) + fastTag, "ok");
+						if (window.pwReloadCustomListsFromServer) window.pwReloadCustomListsFromServer();
 						window.pwRunShuntTry();
 					});
 			};
@@ -1099,6 +1118,7 @@ o_banner.cfgvalue = function()
 							try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
 						}
 						if (window.pwToast) window.pwToast("↩ " + (res.message || "Undone"), "ok");
+						if (window.pwReloadCustomListsFromServer) window.pwReloadCustomListsFromServer();
 						window.pwRunShuntTry();
 					});
 			};
@@ -1185,8 +1205,8 @@ o_banner.cfgvalue = function()
 	api.url("shunt_dryrun"),
 	api.url("devices"),
 	xml.pcdata(translate("Device Access Control")),
-	api.url("simple_shunt") .. "?tab=rules",
-	xml.pcdata(translate("Shunt Rules")),
+	api.url("simple_shunt") .. "?tab=pin_lists",
+	xml.pcdata(translate("Custom Shunt Lists")),
 	api.url("log"),
 	xml.pcdata(translate("Live Test")),
 	api.jsonc.stringify(translate("Pin Direct")) or '"Pin Direct"',
@@ -1201,7 +1221,7 @@ o_banner.cfgvalue = function()
 	core_badge, out_badge, rule_badge,
 	desc_txt, act_html,
 	api.url("devices"), xml.pcdata(translate("Device Access Control")), xml.pcdata(st1_sub),
-	xml.pcdata(translate("Custom & Scenario Shunt Rules")), xml.pcdata(st3_sub),
+	xml.pcdata(st3_title), xml.pcdata(st3_sub),
 	xml.pcdata(st4_sub), xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub),
 	xml.pcdata(translate("Try a Domain / IP")),
 	try_dev_opts_html,

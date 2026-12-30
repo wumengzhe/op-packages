@@ -949,7 +949,7 @@
 
 		if (link_type === "ss") {
 			var url0 = link_split[1] || "";
-			param = "";
+			var param = "";
 
 			var ploc = url0.indexOf("#");
 			if (ploc >= 0) {

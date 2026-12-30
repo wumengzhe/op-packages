@@ -539,7 +539,6 @@ end
 
 -- Hidden dependency trackers (must precede dependent options)
 local saved_dns_mode = m:get(s.section, "dns_mode") or ""
-local saved_dns_auto = m:get(s.section, "dns_mode_auto")
 local is_manual_l4_dns = (saved_dns_mode == "tcp" or saved_dns_mode == "udp")
 
 if has_singbox then
@@ -752,7 +751,7 @@ end
 
 o = s:option(ListValue, "_returnhome_preset", translate("Proxy Routing Preset"),
 	translate("Mainland China domains and IPs tunnel through your return node with domestic DNS, while overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt.")
-	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt"), translate("Open Simple Shunt")))
+	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt") .. "?tab=pin_lists", translate("Custom Shunt Lists")))
 o.default = (has_chnlist or has_chnroute) and "returnhome_chn" or "returnhome_global"
 if has_chnlist or has_chnroute then
 	o:value("returnhome_chn", translate("Mainland China Only (Recommended)"))
@@ -789,7 +788,7 @@ o.remove = function() end
 
 o = s:option(ListValue, "_proxy_preset", translate("Proxy Routing Preset"),
 	translate("Custom domains and IPs in Shunt Rules remain active as your Direct / Proxy / Block lists across all presets.")
-	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt"), translate("Custom Shunt Lists")))
+	.. string.format(' <a href="%s?tab=pin_lists" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt"), translate("Custom Shunt Lists")))
 o.default = (has_chnlist or has_chnroute) and "chnroute" or "global"
 if has_chnlist or has_chnroute then
 	o:value("chnroute", translate("Bypass Mainland China (Recommended)"))
@@ -836,29 +835,7 @@ o.remove = function() end
 o = s:option(DummyValue, "_underlay_bar", "")
 o.template = m:template_path("/global/underlay_bar")
 
----- Group 2: Primary DNS Resolution (DNS backend auto-follows active node; manual override in Advanced Settings)
-local dns_adv_url = api.url("other") .. "?tab=adv"
-local dns_engine_desc
-if is_manual_l4_dns then
-	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span class="pw-text-warn" style="font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Remote anti-pollution DNS and domestic Direct DNS"),
-		translate("Filter Mode Locked"),
-		translatef("Requery DNS By %s", saved_dns_mode:upper()),
-		dns_adv_url, translate("Advanced DNS"))
-elseif saved_dns_auto == "0" and saved_dns_mode == "sing-box" then
-	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span class="pw-text-accent" style="font-weight:600;">%s: Sing-Box</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Remote anti-pollution DNS and domestic Direct DNS"),
-		translate("Filter Mode Locked"),
-		dns_adv_url, translate("Advanced DNS"))
-else
-	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Remote anti-pollution DNS and domestic Direct DNS (engine auto-matches active node)"),
-		dns_adv_url, translate("Advanced DNS"))
-end
-add_divider("_div_dns", translate("DNS Resolution"), dns_engine_desc, false, true)
+---- Group 2: Primary DNS Resolution (anchored directly beneath _underlay_bar without redundant sub-heading)
 
 local allow_sb_ext_proto = has_singbox and true or false
 

@@ -1680,9 +1680,11 @@ add_firewall_rule() {
 	local BYPASS_DSCP="$(config_n_get @global_forwarding[0] bypass_dscp "")"
 	local BYPASS_FWMARK="$(config_n_get @global_forwarding[0] bypass_fwmark "")"
 	local _fip_active=0
+	local _nft_eff_fakedns="$(config_n_get @global[0] remote_fakedns "")"
+	[ -z "$_nft_eff_fakedns" ] && [ -n "$NODE" ] && _nft_eff_fakedns="$(config_n_get $NODE fakedns 0)"
 	if [ "${USE_FAKEDNS}" = "1" ]; then
 		_fip_active=1
-	elif [ "${SIMPLE_KERNEL_BYPASS}" = "1" ] && [ -n "$NODE" ] && [ "$(config_n_get $NODE fakedns 0)" = "1" ]; then
+	elif [ "${SIMPLE_KERNEL_BYPASS}" = "1" ] && [ "$_nft_eff_fakedns" = "1" ]; then
 		_fip_active=1
 	fi
 
