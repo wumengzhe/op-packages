@@ -1795,7 +1795,7 @@ local function shunt_rule_save()
 	else
 		uci_del(rid, "auto_keyword")
 	end
-	if tostring(payload.fakedns) == "1" then uci_set(rid, "fakedns", "1") else uci_del(rid, "fakedns") end
+	uci_del(rid, "fakedns")
 	if tostring(payload.invert) == "1" then uci_set(rid, "invert", "1") else uci_del(rid, "invert") end
 	uci_del(rid, "muted")
 	if payload.warp_exit ~= nil then
@@ -2201,7 +2201,8 @@ local function apply_single_quick_pin_item(item, simple_util, reorder_queue)
 		pin_entry = (match_mode == "full" or PROTECTED_PUBLIC_SUFFIXES[clean_v] or not clean_v:find("%.", 1, true)) and ("full:" .. clean_v) or clean_v
 	end
 
-	if is_shunt or policy:find("^rule:") then
+	simple_util.ensure_singleton_shunt()
+	if true then
 		local field = is_ip and "ip_cidrs" or "domains"
 		local target_rid, target_rmk
 		if policy:find("^rule:") then
@@ -3308,6 +3309,23 @@ local function topology_data()
 			}
 		end
 		local lid = touch_leaf((act_global ~= "" and act_global) or "_direct")
+		local u_prx_tot = (u_cnt.proxy_host or 0) + (u_cnt.proxy_ip or 0)
+		if u_prx_tot > 0 then
+			proxy_lanes[#proxy_lanes + 1] = {
+				id = "lane_user_proxy_single",
+				rule_title = i18n.translate("User Force-Proxy Lists"),
+				rule_expr = string.format("proxy_host (%d) · proxy_ip (%d)", u_cnt.proxy_host or 0, u_cnt.proxy_ip or 0),
+				group_title = (fo_enable or fo_active) and i18n.translate("Smart Optimal") or i18n.translate("Global Outbound"),
+				group_sub = (valid_nodes_map[lid] and valid_nodes_map[lid].remark) or lid,
+				badge = (fo_enable or fo_active) and i18n.translate("Smart Optimal") or i18n.translate("Manual"),
+				badge_tone = (fo_enable or fo_active) and "amber" or "blue",
+				scope = "global",
+				rule_id = "",
+				raw_target = cfg_node,
+				can_switch = true,
+				leaf_id = lid,
+			}
+		end
 		proxy_lanes[#proxy_lanes + 1] = {
 			id = "lane_global_single",
 			rule_title = i18n.translate("Global Proxy Traffic"),

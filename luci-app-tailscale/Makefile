@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-tailscale
 PKG_VERSION:=2.0.5
-PKG_RELEASE:=10
+PKG_RELEASE:=11
 PKG_PO_VERSION:=$(PKG_VERSION)
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=whzhni1
@@ -24,8 +24,10 @@ endef
 define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
-/etc/init.d/tailscale enable
-( setsid /etc/init.d/tailscale start </dev/null >/dev/null 2>&1 & )
+if [ "$${PKG_UPGRADE}" != "1" ]; then
+	/etc/init.d/tailscale enable
+	( setsid /etc/init.d/tailscale start </dev/null >/dev/null 2>&1 & )
+fi
 /etc/init.d/rpcd reload >/dev/null 2>&1 || true
 rm -rf /tmp/luci-*
 

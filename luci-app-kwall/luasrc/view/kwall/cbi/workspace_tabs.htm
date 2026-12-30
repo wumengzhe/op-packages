@@ -33,7 +33,7 @@ local req_tab = http.formvalue("tab") or ""
 	if active == "devices" then
 		init_sft = "devices"
 	elseif active == "rule" or not has_shunt_core then
-		init_sft = (req_tab == "rule_update" and "rule_update") or (req_tab == "srs_view" and "srs_view") or "custom_list"
+		init_sft = (req_tab == "rule_update" and "rule_update") or "srs_view"
 	else
 		init_sft = (req_tab == "params" and "params") or (req_tab == "topology" and "topology") or "rules"
 	end
@@ -68,9 +68,6 @@ local req_tab = http.formvalue("tab") or ""
 		<a href="<%=api.url('simple_shunt')%>?tab=params" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('params', this.href, false, event);"><%:Shunt Parameters%></a>
 	</li>
 	<% end %>
-	<li id="pw_sft_custom_list" data-sft="custom_list" class="<%=init_sft == 'custom_list' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="<%=api.url('rule')%>?tab=custom_list" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('custom_list', this.href, false, event);"><%:Custom Rule Lists%></a>
-	</li>
 	<li id="pw_sft_srs_view" data-sft="srs_view" class="<%=init_sft == 'srs_view' and 'cbi-tab' or 'cbi-tab-disabled'%>">
 		<a href="<%=api.url('rule')%>?tab=srs_view" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('srs_view', this.href, false, event);"><%:Rule-Set Inspector%></a>
 	</li>
@@ -86,11 +83,11 @@ local req_tab = http.formvalue("tab") or ""
 		var VALID_KEYS = (CUR_PAGE === "devices")
 			? { devices: true }
 			: ((CUR_PAGE === "rule" || !HAS_SHUNT_CORE)
-				? { custom_list: true, srs_view: true, rule_update: true }
+				? { srs_view: true, rule_update: true }
 				: { rules: true, topology: true, params: true });
 
 		function syncFlatTabHighlight(key) {
-			["rules", "topology", "devices", "params", "custom_list", "srs_view", "rule_update"].forEach(function(k) {
+			["rules", "topology", "devices", "params", "srs_view", "rule_update"].forEach(function(k) {
 				var li = document.getElementById("pw_sft_" + k);
 				var nextCls = (k === key) ? "cbi-tab" : "cbi-tab-disabled";
 				if (li && li.className !== nextCls) li.className = nextCls;

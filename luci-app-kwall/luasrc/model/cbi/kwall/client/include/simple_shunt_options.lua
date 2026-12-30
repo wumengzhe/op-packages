@@ -172,38 +172,6 @@ if not is_returnhome then
 	o.remove = function() end
 end
 
-if not is_returnhome then
-	o = add_option(Flag, "_spl_disable_proxy_quic", translate("Disable Proxy QUIC (UDP 443)"),
-		translate("Block UDP 443 on proxied channels so YouTube, Chrome, and overseas sites fall back to TCP/TLS seamlessly, avoiding evening ISP UDP QoS throttling while keeping domestic direct HTTP/3 untouched."))
-	o.default = "1"
-	o.forcewrite = true
-	o.rmempty = false
-	local function resolve_fwd_sec()
-		local fid = "@global_forwarding[0]"
-		m:foreach("global_forwarding", function(s0)
-			if s0[".name"] then fid = s0[".name"]; return false end
-		end)
-		return fid
-	end
-	o.cfgvalue = function(self)
-		local fid = resolve_fwd_sec()
-		local v = m:get(fid, "udp_proxy_drop_ports")
-		if v == nil then return "1" end
-		return (v ~= "disable" and v ~= "" and v ~= "0") and "1" or "0"
-	end
-	o.write = function(self, section, value)
-		local fid = resolve_fwd_sec()
-		local cur = m:get(fid, "udp_proxy_drop_ports")
-		local on = (tostring(value or "0") == "1")
-		local next_val = on and ((cur and cur ~= "disable" and cur ~= "" and cur ~= "0") and cur or "443") or "disable"
-		if cur ~= next_val then
-			self.map.changed = true
-			m:set(fid, "udp_proxy_drop_ports", next_val)
-		end
-	end
-	o.remove = function() end
-end
-
 if has_singbox then
 	add_params_divider("_div_spl_rs", translate("Rule Set Settings"), translate("Remote rule-set mirror source and auto-refresh interval"), false)
 
@@ -249,15 +217,73 @@ end
 
 add_params_divider("_div_spl_probe", translate("FakeDNS & Engine Tuning"), translate("Virtual IP acceleration and collapsible core probe / strategy parameters"), false)
 
-o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " .. translate("Main switch"),
-	translate("Use FakeDNS work in the domain that proxy.") .. "<br>" ..
-	translate("Suitable scenarios for let the node servers get the target domain names."))
+o = add_option(Flag, "fakedns", '<span style="color:#FF8C00;font-weight:600;">FakeDNS</span> ' .. translate("Main switch"),
+	translate("Return virtual FakeIP (198.18.0.0/16) immediately for all proxied channels and proxy default outbound to eliminate remote DNS round-trip latency; direct rules and the scene presets below always resolve real IPs."))
+o.default = "0"
+o.rmempty = false
+o.write = function(self, section, value)
+	local nv = (tostring(value or "0") == "1") and "1" or "0"
+	if m:get(section, "fakedns") ~= nv then
+		self.map.changed = true
+	end
+	m:set(section, "fakedns", nv)
+	m:del(section, "default_fakedns")
+	m:set("@global[0]", "remote_fakedns", nv)
+end
+o.remove = function(self, section)
+	m:set(section, "fakedns", "0")
+	m:del(section, "default_fakedns")
+	m:set("@global[0]", "remote_fakedns", "0")
+end
 
-if not is_returnhome then
-	o = add_option(Flag, "default_fakedns", translate("Default Outbound FakeDNS"),
-		translate("Enable FakeDNS for unmatched traffic routed through a proxy default outbound."))
-	o:depends("fakedns", "1")
-	o.remove = function() end
+o = add_option(MultiValue, "_spl_fakeip_bypass_presets", translate("Always-Real-IP Scene Presets (Bypass FakeIP)"),
+	translate("Force real IP DNS answers for latency/STUN/certificate-sensitive services while keeping FakeIP fast routing for everything else."))
+o.widget = "checkbox"
+o.forcewrite = true
+o:depends("fakedns", "1")
+o:value("game_console", "🎮 " .. translate("Console Gaming & STUN (Switch / PS5 / Xbox / Steam)"))
+o:value("voice_webrtc", "📞 " .. translate("Google Voice / WebRTC / Discord STUN"))
+o:value("apple_push", "🍎 " .. translate("Apple Push / Time / GS Activation"))
+o:value("cn_banking", "🏦 " .. translate("Domestic Banking / Payment / Gov Cert-Pinned Apps"))
+o.cfgvalue = function()
+	local v = m:get("@global[0]", "fakeip_bypass_presets")
+	if type(v) == "table" then
+		return table.concat(v, " ")
+	end
+	return v or ""
+end
+o.write = function(self, section, value)
+	local next_list = {}
+	if type(value) == "table" then
+		for _, item in ipairs(value) do
+			local t = api.trim(tostring(item or ""))
+			if t ~= "" then next_list[#next_list + 1] = t end
+		end
+	elseif type(value) == "string" then
+		for item in value:gmatch("%S+") do
+			next_list[#next_list + 1] = item
+		end
+	end
+	local prev = m:get("@global[0]", "fakeip_bypass_presets")
+	local prev_str = type(prev) == "table" and table.concat(prev, " ") or tostring(prev or "")
+	local next_str = table.concat(next_list, " ")
+	if prev_str ~= next_str then
+		self.map.changed = true
+		if #next_list > 0 then
+			m:set("@global[0]", "fakeip_bypass_presets", next_list)
+		else
+			m:del("@global[0]", "fakeip_bypass_presets")
+		end
+	end
+end
+o.remove = function(self)
+	local f_fakedns = s.fields["fakedns"]
+	if f_fakedns and tostring(f_fakedns:formvalue(current_node_id) or "0") == "1" then
+		if m:get("@global[0]", "fakeip_bypass_presets") ~= nil then
+			self.map.changed = true
+			m:del("@global[0]", "fakeip_bypass_presets")
+		end
+	end
 end
 
 local spl_adv_fields = {
@@ -570,9 +596,6 @@ r_fb.write = function(self, section, value)
 	end
 	return DynamicList.write(self, section, clean)
 end
-
-o = s2:option(Flag, "fakedns", '<span style="color:#FF8C00">FakeDNS</span>')
-o.rmempty = true
 
 for _, k1 in ipairs({ "normal_list", "urltest_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do

@@ -1323,7 +1323,6 @@ filter_node() {
 	local address=$(config_n_get "$node" address)
 	local port=$(config_n_get "$node" port)
 	local hop=$(config_n_get "$node" hysteria2_hop)
-	[ -z "$hop" ] && hop=$(config_n_get "$node" hysteria_hop)
 	[ -n "$hop" ] && port="${port:+$port,}$hop"
 	[ -z "$address" ] && return 1
 	echo "$address" | grep -Eq "$EXCLUDE_VPSIP" && return 1
@@ -1574,8 +1573,8 @@ add_firewall_rule() {
 
 	#屏蔽列表
 	if [ "$USE_BLOCK_LIST_ALL" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
-		[ -s "$USER_RULES_PATH/block_ip" ] && sed 's/#.*//' "$USER_RULES_PATH/block_ip" | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLOCK_STATIC
-		[ -s "$USER_RULES_PATH/block_ip" ] && sed 's/#.*//' "$USER_RULES_PATH/block_ip" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLOCK6_STATIC
+		filter_stock_user_ip_rules block_ip "$_nft_rh" | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLOCK_STATIC
+		filter_stock_user_ip_rules block_ip "$_nft_rh" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLOCK6_STATIC
 	fi
 
 	#分流列表（含大陆网段加速模式下的显式 IP 规则保护）
@@ -3279,7 +3278,12 @@ nft_enter_reload_guard() {
 }
 
 nft_start() {
-	if [ "$ENABLED_DEFAULT_ACL" = 0 ]; then
+	eval_cache_var
+	if { [ -z "${NODE:-}" ] || [ -z "${TCP_PROXY_WAY:-}" ]; } && [ -s "${TMP_PATH}/nft_runtime.env" ]; then
+		. "${TMP_PATH}/nft_runtime.env"
+	fi
+	[ -z "${NODE:-}" ] && NODE="$(get_cache_var "ACL_GLOBAL_node")"
+	if [ "${ENABLED_DEFAULT_ACL:-0}" = "0" ]; then
 		nft_clear_reload_guard
 		return
 	fi
@@ -3363,6 +3367,10 @@ stop)
 	nft_stop
 	;;
 start)
+	nft_start
+	;;
+restart)
+	nft_stop
 	nft_start
 	;;
 *) ;;

@@ -119,9 +119,9 @@ o = s_gsub:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords
 
 o = s_gsub:option(ListValue, "post_update_workflow", translate("Post-Update Automated Workflow"),
 	translate("Automatically benchmark imported nodes with single-process batch URL test and sort fastest-first after subscription updates."))
-o.default = "0"
-o:value("0", translate("Update Nodes Only (Default)"))
-o:value("1", translate("Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)"))
+o.default = "1"
+o:value("1", translate("Auto URL Test & Sort Fastest-First (Sink Timeouts Safely, Default)"))
+o:value("0", translate("Update Nodes Only"))
 o:value("2", translate("Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort"))
 
 m:appendTemplate("/node_list/tab_footer")

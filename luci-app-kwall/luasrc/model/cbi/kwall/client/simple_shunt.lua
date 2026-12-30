@@ -296,7 +296,9 @@ o_banner.cfgvalue = function()
 			local fo_rmk = fo_sec and (api.get_node_remarks(fo_sec) or fo_sec.remarks) or g_name
 			g_name = translate("Smart Optimal") .. " → " .. fo_rmk
 		end
-		if global_enabled and g_sec and g_sec.protocol ~= "_shunt" then
+		local is_single_node_active = (global_enabled and g_sec and g_sec.protocol ~= "_shunt")
+		if is_single_node_active then
+			pill_txt = translate("Single-Node Mode (Custom Rules Shared)")
 			local chn_m = m:get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
 			local tcp_m = m:get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
 			local p_lbl
@@ -312,8 +314,10 @@ o_banner.cfgvalue = function()
 				end
 			end
 			g_name = g_name .. " (" .. p_lbl .. ")"
+			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Multi-channel rule-sets are paused in Single-Node mode, while custom domains and IPs inside enabled rules below remain active as your global Direct / Proxy / Block lists. Click 'Save & Apply' to keep Single-Node mode, or 'Save & Switch to Simple Shunt' to enable full multi-channel shunting.")
+		else
+			desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Custom domains and IPs inside enabled rules below are shared across Single-Node and Simple Shunt modes. Click the button at the bottom right to save and switch to Simple Shunt mode.")
 		end
-		desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Adjust rules below if needed, then click the button at the bottom right to save all settings on this page and switch to Simple Shunt mode.")
 		local btn_title = (not global_enabled and normal_count > 0)
 			and translate("Save & Enable Simple Shunt")
 			or translate("Save & Switch to Simple Shunt")
@@ -1106,7 +1110,7 @@ o_banner.cfgvalue = function()
 		<style>
 			.pw-shunt-stage-grid {
 				display: grid;
-				grid-template-columns: repeat(4, minmax(0, 1fr));
+				grid-template-columns: repeat(3, minmax(0, 1fr));
 				gap: 8px;
 				padding-top: 10px;
 				border-top: 1px dashed rgba(127, 127, 127, 0.24);
@@ -1146,16 +1150,12 @@ o_banner.cfgvalue = function()
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">1. %s →</div>
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
 				</button>
-				<button type="button" class="pw-bare-btn" onclick="location.href='%s'" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
+				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToShuntTable && window.pwScrollToShuntTable()" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">2. %s →</div>
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
 				</button>
-				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToShuntTable && window.pwScrollToShuntTable()" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
-					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">3. %s →</div>
-					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
-				</button>
 				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToDefaultOutbound && window.pwScrollToDefaultOutbound()" title="%s" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
-					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">4. %s →</div>
+					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">3. %s →</div>
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.35;word-break:break-word;">%s</div>
 				</button>
 			</div>
@@ -1185,8 +1185,8 @@ o_banner.cfgvalue = function()
 	api.url("shunt_dryrun"),
 	api.url("devices"),
 	xml.pcdata(translate("Device Access Control")),
-	api.url("rule") .. "?tab=custom_list",
-	xml.pcdata(translate("Custom Rule Lists")),
+	api.url("simple_shunt") .. "?tab=rules",
+	xml.pcdata(translate("Shunt Rules")),
 	api.url("log"),
 	xml.pcdata(translate("Live Test")),
 	api.jsonc.stringify(translate("Pin Direct")) or '"Pin Direct"',
@@ -1201,8 +1201,7 @@ o_banner.cfgvalue = function()
 	core_badge, out_badge, rule_badge,
 	desc_txt, act_html,
 	api.url("devices"), xml.pcdata(translate("Device Access Control")), xml.pcdata(st1_sub),
-	api.url("rule") .. "?tab=custom_list", xml.pcdata(translate("Pre-Match Custom Lists")), xml.pcdata(st2_sub),
-	xml.pcdata(translate("Scenario Shunt Channels")), xml.pcdata(st3_sub),
+	xml.pcdata(translate("Custom & Scenario Shunt Rules")), xml.pcdata(st3_sub),
 	xml.pcdata(st4_sub), xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub),
 	xml.pcdata(translate("Try a Domain / IP")),
 	try_dev_opts_html,

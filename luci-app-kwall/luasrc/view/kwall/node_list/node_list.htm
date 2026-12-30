@@ -66,9 +66,9 @@ end
 <% if need_sort then -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
 <% end -%>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r84"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r96"></script>
 <script src="<%=resource%>/view/<%=appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r84"></script>
+<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r96"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */
@@ -1444,9 +1444,8 @@ tr.pw-row-hidden {
 		if (!nid) return;
 		var nodeObj = window._pwNodeByIdMap && window._pwNodeByIdMap[nid];
 		var isVirtual = (String(proto).charAt(0) === "_");
-		var isRealm = !!(nodeObj && String(nodeObj.hysteria2_realms || "") === "1");
 		var items = [];
-		if (!isVirtual && !isRealm) {
+		if (!isVirtual) {
 			items.push({
 				icon: "📱",
 				label: "<%:Share / QR Code%>",
@@ -1517,14 +1516,14 @@ tr.pw-row-hidden {
 			oldPill.className = "pw-pill pw-pill-slate pw-speed-pill";
 			oldPill.style.opacity = "1";
 			oldPill.textContent = "↓ ...";
-			oldPill.title = "<%:Running <=4MB / 5s steady-state throughput & 4-sample jitter micro-test...%>";
+			oldPill.title = (window.pwDecodePcdata || String)("<%:Running <=4MB / 5s steady-state throughput & 4-sample jitter micro-test...%>");
 		} else if (srec.ok && srec.mbps_str) {
 			var cls = srec.tier === "green" ? "pw-pill-green" : (srec.tier === "amber" ? "pw-pill-amber" : "pw-pill-red");
 			oldPill.className = "pw-pill " + cls + " pw-speed-pill";
 			var hasJit = (typeof srec.jitter_ms === "number" && srec.jitter_ms >= 0);
 			var hasMed = (typeof srec.median_ms === "number" && srec.median_ms > 0);
 			oldPill.textContent = "↓ " + srec.mbps_str + " Mbps" + (hasJit ? (" · ±" + srec.jitter_ms + "ms") : "");
-			var tipLines = ["<%:Steady-state post-handshake throughput (<=4MB / 5s micro-probe)%>" + (isCached ? " · <%:Cached%>" : "")];
+			var tipLines = [(window.pwDecodePcdata || String)("<%:Steady-state post-handshake throughput (<=4MB / 5s micro-probe)%>" + (isCached ? " · <%:Cached%>" : ""))];
 			if (hasMed || hasJit) {
 				tipLines.push("<%:4-sample median RTT%>: " + (hasMed ? (srec.median_ms + " ms") : "--") + (hasJit ? (" · <%:Jitter%>: ±" + srec.jitter_ms + " ms") : ""));
 			}
@@ -2964,7 +2963,7 @@ tr.pw-row-hidden {
 				if (btn) {
 					btn.style.display = "";
 					btn.disabled = false;
-					btn.value = "<%:Merge & Remove Duplicates%>" + " (" + res.drop_count + ")";
+					btn.value = (window.pwDecodePcdata || String)("<%:Merge & Remove Duplicates%>") + " (" + res.drop_count + ")";
 				}
 				let html = '<div style="font-size:12.5px;margin-bottom:8px;opacity:0.86;">'
 					+ '<%:Nodes with identical protocol, address, port, credentials, and TLS/transport parameters are grouped below. Subscription nodes are kept first so provider updates continue seamlessly, a local safety snapshot is saved automatically, and all shunt/group references are migrated.%>'
@@ -3452,14 +3451,6 @@ tr.pw-row-hidden {
 				p = "WARP";
 			} else if (protocol == "masque") {
 				p = "MASQUE";
-			} else if (protocol == "mieru") {
-				p = "Mieru";
-			} else if (protocol == "sudoku") {
-				p = "Sudoku";
-			} else if (protocol == "trusttunnel") {
-				p = "TrustTunnel";
-			} else if (protocol == "hysteria") {
-				p = "HY";
 			} else if (protocol == "hysteria2") {
 				p = "HY2";
 			} else if (protocol == "anytls") {
@@ -3479,9 +3470,6 @@ tr.pw-row-hidden {
 			type += (p ? (" " + p) : "");
 		}
 		let tagLabel = escape_html(type);
-		if ((o.type === "Hysteria2" || o.protocol === 'hysteria2') && o.hysteria2_realms === "1") {
-			tagLabel += " Realm";
-		}
 		var transBadge = build_transport_badge(o);
 		var transHtml = transBadge ? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;">' + escape_html(transBadge) + '</span>') : '';
 		var chainHtml = "";
@@ -3522,12 +3510,11 @@ tr.pw-row-hidden {
 		else if (tr === "http" || tr === "h2") parts.push("H2");
 		else if (tr === "httpupgrade") parts.push("HTTPUpgrade");
 		else if (tr === "xhttp" || tr === "splithttp") parts.push("XHTTP");
-		else if (tr === "quic") parts.push("QUIC");
 		if (o.reality === "1" || o.stream_security === "reality") {
 			parts.push("Reality");
 		} else if (o.tls === "1" || o.stream_security === "tls" || o.stream_security === "xtls") {
 			var p = String(o.protocol || "").toLowerCase();
-			if (p !== "hysteria2" && p !== "hysteria" && p !== "tuic" && p !== "naive" && p !== "masque") {
+			if (p !== "hysteria2" && p !== "tuic" && p !== "naive" && p !== "masque") {
 				parts.push("TLS");
 			}
 		}
@@ -3573,8 +3560,8 @@ tr.pw-row-hidden {
 				var node_tr_html = "";
 				for (var i = sIdx; i < eIdx; i++) {
 					let o = arr[i];
-					let _port = o["port"] || o["hysteria_hop"] || o["hysteria2_hop"] || o["mieru_port_range"];
-					var isVirtRow = (String(o.protocol || "").charAt(0) === "_" || String(o.hysteria2_realms || "") === "1");
+					let _port = o["port"] || o["hysteria2_hop"];
+					var isVirtRow = (String(o.protocol || "").charAt(0) === "_");
 					var innerHTML = node_template.innerHTML.replace(
 						'class="tr cbi-section-table-row"',
 						'class="tr cbi-section-table-row cbi-rowstyle-' + (i % 2 + 1) + '" data-pw-fav="' + (o.is_fav === "1" ? "1" : "0") + '"' + (isVirtRow ? ' data-pw-virtual="1"' : '') + ' data-pw-trans="' + escape_html(build_transport_badge(o)) + '"'
@@ -3600,7 +3587,7 @@ tr.pw-row-hidden {
 					} else {
 						innerHTML = innerHTML.split("{{tcping}}").join('<span class="ping" cbiid="{{id}}">---</span>');
 					}
-					let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_iface" || o["protocol"] === "custom_json" || o["protocol"] === "warp" || o["protocol"] === "masque" || o["hysteria2_realms"] === "1");
+					let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_iface" || o["protocol"] === "custom_json" || o["protocol"] === "warp" || o["protocol"] === "masque");
 					if ((o["address"] && _port) || _is_virtual_testable) {
 						innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:urltest_node(\'{{id}}\', this)" title="<%:HTTP request latency, for reference only%>"><%:Test%></a></span>');
 					} else {
@@ -3947,7 +3934,7 @@ tr.pw-row-hidden {
 			let normalCount = 0;
 			for (let i = 0; i < node_list.length; i++) {
 				const np = node_list[i].protocol || "";
-				if (!np.startsWith("_") && (node_list[i].address || np === "warp" || np === "masque" || node_list[i].hysteria2_realms === "1")) normalCount++;
+				if (!np.startsWith("_") && (node_list[i].address || np === "warp" || np === "masque")) normalCount++;
 			}
 			let emptyGuideHtml = "";
 			if (normalCount === 0) {
@@ -4446,7 +4433,7 @@ tr.pw-row-hidden {
 		var qrTip = document.getElementById("pw_nshare_qr_tip");
 		var uriBox = document.getElementById("pw_nshare_uri_box");
 		var cpBtn = document.getElementById("pw_nshare_copy_btn");
-		if (ttl) ttl.textContent = "<%:Node Share & QR Code%> · " + (obj.remarks || nid);
+		if (ttl) ttl.textContent = (window.pwDecodePcdata || String)("<%:Node Share & QR Code%>") + " · " + (obj.remarks || nid);
 		if (uriBox) {
 			uriBox.value = uri;
 			uriBox.rows = 3;
@@ -4555,11 +4542,11 @@ tr.pw-row-hidden {
 		var ft = String(frontObj.transport || "").toLowerCase();
 		var lp = String(landObj.protocol || landObj.socks_protocol || "").toLowerCase();
 		var lt = String(landObj.transport || "").toLowerCase();
-		var landUdp = (lp === "hysteria2" || lp === "hysteria" || lp === "tuic" || lp === "wireguard" || lp === "warp" || lp === "masque" || lt === "quic");
+		var landUdp = (lp === "hysteria2" || lp === "tuic" || lp === "wireguard" || lp === "warp" || lp === "masque");
 		if (fp === "http" && landUdp) {
 			return { warn: true, msg: "<%:Protocol Warning: Front hop uses HTTP proxy (TCP-only) and cannot carry UDP packets required by the landing QUIC/WireGuard protocol.%>" };
 		}
-		if ((lp === "hysteria2" || lp === "hysteria" || lp === "tuic" || lt === "quic") && fp !== "_urltest") {
+		if ((lp === "hysteria2" || lp === "tuic") && fp !== "_urltest") {
 			return { warn: false, msg: "<%:Protocol Tip: Landing hop uses QUIC (Hysteria2/TUIC); ensure the front transit node supports UDP relay to avoid QUIC-over-TCP head-of-line blocking.%>" };
 		}
 		if (ft === "xhttp" || lt === "xhttp") {

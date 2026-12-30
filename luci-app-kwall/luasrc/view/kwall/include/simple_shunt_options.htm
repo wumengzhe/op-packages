@@ -47,11 +47,6 @@ local drawer_node_opts = self.drawer_node_opts or {}
 .pw-shunt-sys-anchor.is-post {
 	margin-top: 8px;
 }
-#cbi-<%=config%>-<%=section_type%>.pw-fakedns-off th.cbi-section-table-cell[data-field="fakedns"],
-#cbi-<%=config%>-<%=section_type%>.pw-fakedns-off .cbi-section-table-titles > .th:nth-last-child(2).pw-fakedns-col,
-#cbi-<%=config%>-<%=section_type%>.pw-fakedns-off .pw-fakedns-col {
-	display: none !important;
-}
 
 /* Inline Rule & Device Policy Drawer */
 .pw-drawer-mask {
@@ -321,9 +316,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:6px 10px;border-radius:7px;background:rgba(127,127,127,0.06);">
 				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
 					<input id="pw_dr_enabled" type="checkbox" checked="checked" /> <span><%:Enable%></span>
-				</label>
-				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
-					<input id="pw_dr_fakedns" type="checkbox" /> <span style="color:#FF8C00;font-weight:600;">FakeDNS</span>
 				</label>
 				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;" title="<%:Match traffic NOT hitting the conditions above (Sing-Box only).%>">
 					<input id="pw_dr_invert" type="checkbox" /> <span><%:Invert%></span>
@@ -715,7 +707,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				drSelectedRs = new Set(r.rule_sets || []);
 				document.getElementById("pw_dr_remarks").value = r.remarks || "";
 				document.getElementById("pw_dr_enabled").checked = (r.enabled !== "0");
-				document.getElementById("pw_dr_fakedns").checked = (r.fakedns === "1");
 				document.getElementById("pw_dr_invert").checked = (r.invert === "1");
 				var wChk = document.getElementById("pw_dr_warp_exit"); if (wChk) wChk.checked = (r.warp_exit === "1");
 				var cHint = document.getElementById("pw_dr_clean_hint"); if (cHint) cHint.style.display = "none";
@@ -891,7 +882,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				node: document.getElementById("pw_dr_node").value || "_default",
 				auto_keyword: (document.getElementById("pw_dr_auto_kw").value || "").trim(),
 				enabled: document.getElementById("pw_dr_enabled").checked ? "1" : "0",
-				fakedns: document.getElementById("pw_dr_fakedns").checked ? "1" : "0",
 				invert: document.getElementById("pw_dr_invert").checked ? "1" : "0",
 				warp_exit: document.getElementById("pw_dr_warp_exit")?.checked ? "1" : "0",
 				place_top: document.getElementById("pw_dr_place_top").checked,
@@ -990,7 +980,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		const ADV_OPTS = [
 			"type", "simple_takeover", "simple_kernel_bypass",
-			"domainStrategy", "domainMatcher", "fakedns", "default_fakedns",
+			"domainStrategy", "domainMatcher", "fakedns", "_spl_fakeip_bypass_presets",
 			"health_check_interval", "failback_tolerance",
 			"_div_spl_rs", "ruleset_url_base", "ruleset_update_interval"
 		];
@@ -1135,8 +1125,8 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				const row = findSimpleRow(opt);
 				if (!row) return;
 				let hide = false;
-				if (opt === "default_fakedns") {
-					hide = !(isProxyDef && isFakeOn);
+				if (opt === "_spl_fakeip_bypass_presets") {
+					hide = !isFakeOn;
 				} else if (opt === "simple_kernel_bypass") {
 					hide = !isTakeoverOn;
 				} else if (opt === "ruleset_update_interval") {
@@ -1163,16 +1153,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				if (fbTd) fbTd.classList.toggle("pw-cell-na", hideFb);
 			}
 
-			const fakeWrap = document.getElementById("cbid.<%=config%>." + sid + ".fakedns");
-			const fakeInp = resolveCbiControl(sid, "fakedns");
-			const fakeBox = fakeWrap || fakeInp;
-			if (fakeBox) {
-				const hideFake = !isFakeOn || isSpecialShuntTarget(val, true);
-				if (hideFake && fakeInp && fakeInp.tagName === "INPUT") fakeInp.checked = false;
-				fakeBox.classList.toggle("shunt_hidden", hideFake);
-				const fakeTd = fakeBox.closest && fakeBox.closest(".td, td");
-				if (fakeTd) fakeTd.classList.toggle("pw-cell-na", hideFake);
-			}
+
 		}
 
 		function injectRuleActionButtons(tbl) {
@@ -1251,28 +1232,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 					}
 				}
 			});
-		}
-
-		function tagFakeDnsColumn(tbl) {
-			if (!tbl || tbl._pwFakeColTagged) return;
-			const sampleChk = tbl.querySelector(
-				'input[name^="cbid.<%=config%>."][name$=".fakedns"], ' +
-				'div.cbi-checkbox[id^="cbid.<%=config%>."][id$=".fakedns"], ' +
-				'input[id^="cbid.<%=config%>."][id$=".fakedns"], ' +
-				'[data-ui-widget*=".fakedns"]'
-			);
-			const sampleTd = sampleChk && sampleChk.closest(".td, td");
-			if (!sampleTd || !sampleTd.parentElement) return;
-			const colIdx = Array.from(sampleTd.parentElement.children).indexOf(sampleTd);
-			if (colIdx < 0) return;
-			const titleRow = tbl.querySelector(".cbi-section-table-titles");
-			if (titleRow && titleRow.children[colIdx]) {
-				titleRow.children[colIdx].classList.add("pw-fakedns-col");
-			}
-			tbl.querySelectorAll("tr.cbi-section-table-row").forEach(r => {
-				if (r.children[colIdx]) r.children[colIdx].classList.add("pw-fakedns-col");
-			});
-			tbl._pwFakeColTagged = true;
 		}
 
 		const BROAD_NONCN_SETS = { "geosite/geolocation-!cn": 1, "geosite/gfw": 1 };
@@ -1488,8 +1447,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			if (!tbl) return;
 			ensureSystemGuardAnchors(tbl, isFakeOn);
 			injectRuleActionButtons(tbl);
-			tagFakeDnsColumn(tbl);
-			tbl.classList.toggle("pw-fakedns-off", !isFakeOn);
 			tbl.querySelectorAll("tr.cbi-section-table-row").forEach(row => {
 				syncSimpleRow(row, isFakeOn);
 			});
