@@ -13,6 +13,7 @@ DEFAULT_FALLBACK_GH_PROXY = "https://gh-proxy.org/"
 DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204"
 DEFAULT_HEALTH_INTERVAL = "3m"
 DEFAULT_FAILBACK_TOLERANCE = 30000
+DEFAULT_DYNAMIC_POOL_TOLERANCE = 80
 DEFAULT_UPDATE_INTERVAL = "1d"
 AI_STICKY_PROBE_URL = "https://chat.openai.com/cdn-cgi/trace"
 
@@ -1588,7 +1589,9 @@ end
 
 function write_preset_rule(uci, cfg, uid, p)
 	uci:section(cfg, "simple_shunt_rule", uid)
-	uci:set(cfg, uid, "enabled", p.enabled or "1")
+	if p.enabled and p.enabled ~= "1" then
+		uci:set(cfg, uid, "enabled", p.enabled)
+	end
 	uci:set(cfg, uid, "remarks", p.remarks)
 	if p.rule_sets and #p.rule_sets > 0 then
 		uci:set_list(cfg, uid, "rule_sets", p.rule_sets)
@@ -2416,11 +2419,10 @@ function build_singbox_simple(ctx)
 	local idle_sec = math.max(1800, interval_sec * 2)
 	local idle_timeout = api.format_go_time(tostring(idle_sec) .. "s", "30m")
 
-	local tolerance = tonumber(node.failback_tolerance)
-	if not tolerance or tolerance < 1 or tolerance > 30000 then
-		tolerance = DEFAULT_FAILBACK_TOLERANCE
-	end
-	tolerance = math.floor(tolerance)
+	local raw_tol = tonumber(node.failback_tolerance)
+	local has_custom_tol = (raw_tol ~= nil and raw_tol >= 1 and raw_tol <= 30000)
+	local tolerance = has_custom_tol and math.floor(raw_tol) or DEFAULT_FAILBACK_TOLERANCE
+	local dyn_tolerance = (has_custom_tol and tolerance < DEFAULT_FAILBACK_TOLERANCE) and tolerance or DEFAULT_DYNAMIC_POOL_TOLERANCE
 
 	local member_tag_cache = {}
 	local group_tag_cache = {}
@@ -2575,7 +2577,7 @@ function build_singbox_simple(ctx)
 				outbounds = dyn_tags,
 				url = health_url,
 				interval = health_interval,
-				tolerance = math.max(tolerance, 80),
+				tolerance = dyn_tolerance,
 				idle_timeout = idle_timeout,
 				interrupt_exist_connections = false,
 			})
@@ -3643,12 +3645,6 @@ function ensure_singleton_shunt()
 		uci:set(cfg, SINGLETON_ID, "type", fallback_core)
 		uci:set(cfg, SINGLETON_ID, "protocol", "_shunt")
 		uci:set(cfg, SINGLETON_ID, "shunt_mode", "simple")
-		uci:set(cfg, SINGLETON_ID, "simple_takeover", "1")
-		uci:set(cfg, SINGLETON_ID, "simple_kernel_bypass", "auto")
-		uci:set(cfg, SINGLETON_ID, "health_check_interval", DEFAULT_HEALTH_INTERVAL)
-		uci:set(cfg, SINGLETON_ID, "failback_tolerance", tostring(DEFAULT_FAILBACK_TOLERANCE))
-		uci:set(cfg, SINGLETON_ID, "ruleset_url_base", DEFAULT_RULESET_BASE)
-		uci:set(cfg, SINGLETON_ID, "ruleset_update_interval", DEFAULT_UPDATE_INTERVAL)
 		changed = true
 	else
 		if spl.protocol ~= "_shunt" then uci:set(cfg, SINGLETON_ID, "protocol", "_shunt"); changed = true end
@@ -3991,7 +3987,7 @@ function build_dns_query_path(map_or_uci)
 	local remote_addr
 	if dns_m ~= "tcp" and dns_m ~= "udp" then
 		if v2_m == "doh" or v2_m == "http3" then
-			local raw_doh = api.trim((get_g("remote_dns_doh") or (is_rh and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")):match("^([^,%s]+)") or "")
+			local raw_doh = api.trim((get_g("remote_dns_doh") or (is_rh and "https://223.5.5.5/dns-query" or "https://cloudflare-dns.com/dns-query,1.1.1.1")):match("^([^,%s]+)") or "")
 			remote_addr = ((v2_m == "http3") and "H3 " or "") .. raw_doh
 		elseif v2_m == "tls" or v2_m == "quic" then
 			local raw_dot = api.trim((get_g("remote_dns_dot") or "1.1.1.1"):match("^([^,%s]+)") or "")
