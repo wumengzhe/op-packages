@@ -99,6 +99,13 @@ function renderConnections(details) {
 			   markup. */
 			[ _('State'), E('strong', { 'style': 'color:%s'.format(st == 'CONNECTED' ? '#3c3' : '#da3') }, [ st ]) ]
 		];
+		/* The APN the modem reports for the live session (daemon net_apn).
+		   For an interface without an APN of its own it is the network's
+		   default APN/DNN, which under 5G SA shows nowhere else — there is no
+		   EPS attach to report it (ddimension/luci-app-wwand#19). Text child:
+		   it is modem text. */
+		if (d.st.net_apn)
+			rows.push([ _('Session APN'), [ d.st.net_apn ] ]);
 		/* `option iccid`: the card this connection needs and where its switch
 		   stands (daemon sim_binding). Text children only — the reason is
 		   daemon text. */
