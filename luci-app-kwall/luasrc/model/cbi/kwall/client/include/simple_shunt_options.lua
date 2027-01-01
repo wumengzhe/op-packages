@@ -164,14 +164,9 @@ local function add_params_divider(key, title, desc, is_first)
 	return d
 end
 
-add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Engine selection, full traffic/DNS takeover, and mainland IP kernel acceleration"), true)
-
-o = add_option(Flag, "simple_takeover", translate("Take over all traffic & DNS"),
-	translate("Recommended. Let Sing-Box handle all traffic, DNS, and Custom Rule Lists centrally without running ChinaDNS-NG. Uncheck for Hybrid Mode (fronting Simple Shunt with ChinaDNS-NG and Basic Settings routing preset)."))
-o.default = "1"
-o.rmempty = false
-
 if not is_returnhome then
+	add_params_divider("_div_spl_core", translate("Mainland IP Acceleration"), translate("Kernel-level mainland China IP direct bypass and hardware/software flow offload tuning"), true)
+
 	o = add_option(ListValue, "simple_kernel_bypass", translate("Mainland IP Acceleration"),
 		translate("Bypass the proxy core in firewall for mainland China IPs so domestic traffic forwards directly in kernel (Flowtable / HWNAT / NSS ready) with near-zero CPU overhead, and automatically keep Direct DNS fallback for unmatched domestic domains."))
 	o:value("auto", translate("Smart Enable (Recommended — Auto-detect L7 rule conflicts)"))
@@ -179,7 +174,6 @@ if not is_returnhome then
 	o:value("0", translate("Disable (Route all via core)"))
 	o.default = "auto"
 	o.rmempty = false
-	o:depends("simple_takeover", "1")
 	o.remove = function() end
 end
 

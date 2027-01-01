@@ -52,7 +52,7 @@ if [ ! -s "/etc/config/kwall" ]; then
 fi
 
 if [ ! -s "/etc/config/kwall_server" ]; then
-	printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
+	printf "\nconfig global 'global'\n\toption enable '0'\n" > /etc/config/kwall_server
 fi
 [ -f "/etc/config/kwall_server" ] && chmod 0600 /etc/config/kwall_server
 

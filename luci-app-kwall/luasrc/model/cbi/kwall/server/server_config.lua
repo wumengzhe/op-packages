@@ -31,14 +31,27 @@ if not m:get(arg[1]) then
 	while used_ports[next_port] and next_port < 65500 do
 		next_port = next_port + 1
 	end
-	api.prepare_ephemeral_cbi_draft(m, arg[1], "server", {
-		enable = "1",
+	local valid_q_protos = {
+		direct = true, mixed = true, socks = true, http = true, shadowsocks = true,
+		vmess = true, vless = true, trojan = true, naive = true, anytls = true,
+		tuic = true, hysteria2 = true, wireguard = true, masque = true,
+	}
+	local q_proto = api.trim(tostring(luci.http.formvalue("protocol") or "")):lower()
+	local q_custom = (luci.http.formvalue("custom") == "1") and "1" or nil
+	local q_rmk = api.trim(tostring(luci.http.formvalue("remarks") or ""))
+	local q_port = tonumber(luci.http.formvalue("port") or "")
+	local q_en = (luci.http.formvalue("enable") == "0") and "0" or "1"
+	local init_draft = {
+		enable = q_en,
 		type = "sing-box",
-		protocol = "vless",
-		port = tostring(next_port),
-		remarks = def_rmk,
-		log = "1",
-	})
+		protocol = valid_q_protos[q_proto] and q_proto or "vless",
+		port = (q_port and q_port == math.floor(q_port) and q_port >= 1 and q_port <= 65535) and tostring(q_port) or tostring(next_port),
+		remarks = (q_rmk ~= "") and q_rmk or def_rmk,
+	}
+	if q_custom == "1" then
+		init_draft.custom = "1"
+	end
+	api.prepare_ephemeral_cbi_draft(m, arg[1], "server", init_draft)
 end
 
 m:appendTemplate("/cbi/nodes_listvalue_com")

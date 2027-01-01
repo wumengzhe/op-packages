@@ -11,7 +11,6 @@ local FW_SECTION_TYPES = {
 	global = true,
 	global_forwarding = true,
 	global_other = true,
-	global_app = true,
 	lan_acl = true,
 	socks = true,
 }
@@ -143,7 +142,7 @@ function build_hot_reload_state(custom_uci)
 	local has_fav_weighted_urltest = false
 	for _, st in ipairs({
 		"global", "global_forwarding", "global_singbox",
-		"global_other", "global_rules", "global_app",
+		"global_other", "global_rules",
 		"global_subscribe", "subscribe_list", "nodes", "simple_shunt_rule",
 		"lan_acl", "socks"
 	}) do
@@ -177,7 +176,7 @@ function build_hot_reload_state(custom_uci)
 					local skip = false
 					if stype == "global" and GLOBAL_TOPO_SKIP_KEYS[k] then
 						skip = true
-					elseif stype == "global_other" and k ~= "bypass_node" then
+					elseif stype == "global_other" then
 						skip = true
 					elseif stype == "nodes" then
 						if NODE_META_TOPO_SKIP_KEYS[k] or (k == "is_fav" and not has_fav_weighted_urltest) then
@@ -218,7 +217,7 @@ function build_hot_reload_state(custom_uci)
 					local keep = true
 					if stype == "global" and GLOBAL_FW_SKIP_KEYS[k] then
 						keep = false
-					elseif stype == "global_other" and k ~= "bypass_node" then
+					elseif stype == "global_other" then
 						keep = false
 					elseif (stype == "global_rules" or stype == "subscribe_list") and not CRON_OPT_KEYS[k] then
 						keep = false
@@ -279,7 +278,7 @@ function build_hot_reload_state(custom_uci)
 		fw_parts[#fw_parts + 1] = "fo_anchor:" .. fo_anchor .. "|" .. tostring(get_cache_var("FAILOVER_BACKEND") or "")
 	end
 	if is_shunt and gn then
-		local tk = (tostring(gn.simple_takeover or "1") ~= "0") and "1" or "0"
+		local tk = "1"
 		local fd = is_fakedns_enabled(gn, cur_uci) and "1" or "0"
 		local is_rh_cur = (tostring(cur_uci:get(c_config, "@global[0]", "network_mode") or "") == "returnhome")
 		local kb_mode = tostring(gn.simple_kernel_bypass or "auto")
@@ -654,11 +653,9 @@ function prepare_fast_core_reload_files(custom_uci, opts)
 			return false
 		end
 		local cng_log_on = (tostring(cur_uci:get(c_config, "@global[0]", "log_chinadns_ng") or "0") == "1")
-		cargs.node = eff_node
 		cargs.log_file = cng_log_on and (acl_dir .. "/chinadns_ng.log") or "/dev/null"
 		local raw_dtag = tostring(cur_uci:get(c_config, "@global[0]", "chinadns_ng_default_tag") or cargs.default_tag or "none")
 		cargs.default_tag = (raw_dtag == "smart" or raw_dtag == "") and "none" or raw_dtag
-		cargs.filter_https = tostring(cur_uci:get(c_config, "@global[0]", "force_https_soa") or cargs.filter_https or "0")
 
 		pcall(remove, TMP_PATH .. "/vpslist")
 		local helper_cng = "/usr/share/" .. c_config .. "/helper_chinadns_add.lua"
@@ -679,8 +676,6 @@ function prepare_fast_core_reload_files(custom_uci, opts)
 				"-DEFAULT_MODE", util.shellquote(tostring(cargs.default_mode or "proxy")),
 				"-DEFAULT_TAG", util.shellquote(tostring(cargs.default_tag or "none")),
 				"-NO_LOGIC_LOG", util.shellquote(tostring(cargs.no_logic_log or "0")),
-				"-NODE", util.shellquote(tostring(cargs.node or "")),
-				"-FILTER_HTTPS", util.shellquote(tostring(cargs.filter_https or "0")),
 				"-LOG_FILE", util.shellquote(tostring(cargs.log_file or "/dev/null")),
 				"-RETURNHOME", util.shellquote(tostring(cargs.returnhome or "0")),
 				">", util.shellquote(next_cng_conf), "2>/dev/null"
@@ -814,9 +809,12 @@ function try_clash_api_hot_reload()
 		end
 	end
 
-	-- Flush Sing-Box in-memory DNS & FakeIP caches so reconnecting flows resolve fresh regional CDN IPs immediately
+	-- Flush Sing-Box in-memory DNS & FakeIP caches (plus dynamic kernel DNS sets when ChinaDNS-NG is active)
 	pcall(hot_clash_req, api_port, secret, "POST", "/cache/dns/flush")
 	pcall(hot_clash_req, api_port, secret, "POST", "/cache/fakeip/flush")
+	if get_cache_var("GLOBAL_DNS_BACKEND") == "chinadns-ng" then
+		pcall(flush_dynamic_nftsets, true)
+	end
 
 	-- Selectively close active proxy connections traversing mutated selectors (leaving domestic direct connections 100% intact)
 	local cdata = hot_clash_req(api_port, secret, "GET", "/connections")
@@ -915,6 +913,23 @@ function prepare_preflight_check_file(out_path, custom_uci, opts)
 		return 3
 	end
 	return 1
+end
+
+local DYNAMIC_DNS_NFTSETS = {
+	"kwl_shunt", "kwl_gfw", "kwl_chn", "kwl_black", "kwl_white", "kwl_block",
+	"kwl_shunt6", "kwl_gfw6", "kwl_chn6", "kwl_black6", "kwl_white6", "kwl_block6",
+}
+
+function flush_dynamic_nftsets(reload_dnsmasq)
+	local cmds = {}
+	for _, sname in ipairs(DYNAMIC_DNS_NFTSETS) do
+		cmds[#cmds + 1] = "nft flush set inet " .. c_config .. " " .. sname .. " 2>/dev/null"
+	end
+	if reload_dnsmasq then
+		cmds[#cmds + 1] = "killall -HUP dnsmasq 2>/dev/null"
+	end
+	sys.call(table.concat(cmds, "; "))
+	return true
 end
 
 try_hot_reload = try_clash_api_hot_reload

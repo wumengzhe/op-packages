@@ -34,13 +34,8 @@ if not m:get(sec_id) then
 	end
 	api.prepare_ephemeral_cbi_draft(m, sec_id, "socks", {
 		enabled = "1",
-		port = tostring(next_free_socks_port(sec_id)),
-		mixed = "1",
-		enable_auth = "0",
-		http_port = "0",
-		bind_local = "0",
-		log = "0",
 		node = "default",
+		port = tostring(next_free_socks_port(sec_id)),
 	})
 end
 
@@ -98,8 +93,9 @@ o_port.default = tostring(def_socks_port)
 o_port.datatype = "range(1,65535)"
 o_port.rmempty = false
 o_port.validate = function(self, value, section)
-	local p = tonumber(value)
-	if not p or p < 1 or p > 65535 then
+	local norm_v = api.normalize_net_token(value or "", "port")
+	local p = tonumber(norm_v)
+	if not norm_v:match("^%d+$") or not p or p < 1 or p > 65535 then
 		return nil, translate("Port must be between 1 and 65535.")
 	end
 	local conflict = false
@@ -122,7 +118,6 @@ if has_singbox then
 		translate("Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box nodes)."))
 	o_mixed.default = "1"
 	o_mixed.rmempty = false
-	o_mixed.forcewrite = true
 	o_mixed.cfgvalue = function(self, section)
 		local v = m:get(section, "mixed")
 		return (v == nil) and "1" or v
@@ -142,17 +137,18 @@ if has_singbox then
 	end
 	enable_http.write = function(self, section, value)
 		if value ~= self:cfgvalue(section) then self.map.changed = true end
-		if value ~= "1" then m:set(section, "http_port", "0") end
+		if value ~= "1" and m:get(section, "http_port") ~= nil then m:del(section, "http_port") end
 	end
 	enable_http.remove = function(self, section)
 		if self:cfgvalue(section) ~= "0" then self.map.changed = true end
-		m:set(section, "http_port", "0")
+		if m:get(section, "http_port") ~= nil then m:del(section, "http_port") end
 	end
 
 	local cur_sp = tonumber(m:get(sec_id, "port")) or def_socks_port
 	local rec_http = (cur_sp + 1000 <= 65535) and (cur_sp + 1000) or 8080
 	o = s:option(Value, "http_port", "HTTP " .. translate("Listen Port"))
 	o.datatype = "range(1,65535)"
+	o.rmempty = false
 	o.default = tostring(saved_http > 0 and saved_http or rec_http)
 	o:depends("_enable_http", true)
 	o.cfgvalue = function(self, section)
@@ -164,19 +160,33 @@ if has_singbox then
 		return tostring((sp + 1000 <= 65535) and (sp + 1000) or 8080)
 	end
 	o.validate = function(self, value, section)
-		local hp = tonumber(value)
-		if not hp or hp < 1 or hp > 65535 then
+		local norm_v = api.normalize_net_token(value or "", "port")
+		local hp = tonumber(norm_v)
+		if not norm_v:match("^%d+$") or not hp or hp < 1 or hp > 65535 then
 			return nil, translate("Port must be between 1 and 65535.")
 		end
 		local sp = tonumber(o_port:formvalue(section) or m:get(section, "port"))
 		if sp and hp == sp then
 			return nil, translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port.")
 		end
+		local hp_conflict = false
+		m:foreach("socks", function(sk)
+			if sk[".name"] ~= section then
+				if tonumber(sk.port) == hp or (tonumber(sk.http_port or 0) or 0) == hp then
+					hp_conflict = true
+					return false
+				end
+			end
+		end)
+		if hp_conflict then
+			return nil, translatef("HTTP Listen Port %d is already occupied by another Local Socks instance.", hp)
+		end
 		return tostring(hp)
 	end
 	o.write = function(self, section, value)
 		if enable_http and enable_http:formvalue(section) ~= "1" then
-			return m:set(section, "http_port", "0")
+			if m:get(section, "http_port") ~= nil then m:del(section, "http_port") end
+			return
 		end
 		return Value.write(self, section, value)
 	end
@@ -196,6 +206,7 @@ o_auth.rmempty = false
 local o_user = s:option(Value, "username", translate("Username"))
 o_user:depends("enable_auth", true)
 o_user.rmempty = true
+o_user.pw_validate_empty = true
 api.preserve_when_hidden(o_user, "enable_auth", true)
 o_user.validate = function(self, value, section)
 	local u = api.trim(tostring(value or ""))
@@ -215,6 +226,7 @@ local o_pass = s:option(Value, "password", translate("Password"))
 o_pass.password = true
 o_pass:depends("enable_auth", true)
 o_pass.rmempty = true
+o_pass.pw_validate_empty = true
 api.preserve_when_hidden(o_pass, "enable_auth", true)
 o_pass.validate = function(self, value, section)
 	local p = tostring(value or "")
@@ -256,8 +268,91 @@ end
 o:depends("log", true)
 
 function m.on_before_save(self)
-	if enable_http and enable_http:formvalue(sec_id) ~= "1" then
-		self:set(sec_id, "http_port", "0")
+	if enable_http and enable_http:formvalue(sec_id) ~= "1" and self:get(sec_id, "http_port") ~= nil then
+		self:del(sec_id, "http_port")
+	end
+end
+
+do
+	local ux = s:option(DummyValue, "_pw_socks_cfg_ux", "")
+	ux.template = m:template_path("/cbi/fullwidth_html")
+	ux.rawhtml = true
+	ux.cfgvalue = function()
+		local i18n_j = (api.jsonc.stringify({
+			sec = sec_id,
+			req_tip = translate("Required field"),
+			port_err = translate("Port must be between 1 and 65535."),
+			same_err = translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port."),
+			user_empty = translate("Username cannot be empty when authentication is enabled."),
+			user_char = translate("Username cannot contain spaces, colons (:), or control characters."),
+			pass_empty = translate("Password cannot be empty when authentication is enabled."),
+			pass_char = translate("Password cannot contain control characters."),
+		}) or "{}"):gsub("</", "<\\/")
+		return [[<script type="text/javascript">(function(){
+			var C = ]] .. i18n_j .. [[;
+			function row(opt) { return document.getElementById("cbi-kwall-" + C.sec + "-" + opt); }
+			function ctrl(opt) { var r = row(opt); return r ? r.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select') : null; }
+			function vis(r) { return !!(r && r.style.display !== "none" && !r.classList.contains("cbi-value-hidden") && r.offsetParent !== null); }
+			function star(opt, on) { var r = row(opt); var t = r && r.querySelector(".cbi-value-title"); if (t && window.pwSetReqStar) window.pwSetReqStar(t, on, C.req_tip); }
+			function syncStars() {
+				star("port", true);
+				var sepC = ctrl("_enable_http");
+				star("http_port", !!(sepC && sepC.checked));
+				var authC = ctrl("enable_auth");
+				var authOn = !!(authC && authC.checked);
+				star("username", authOn);
+				star("password", authOn);
+			}
+			function onSubmit(ev) {
+				var form = ev.target;
+				var sub = ev.submitter || document.activeElement;
+				if (sub && sub.classList && sub.classList.contains("cbi-button-reset")) return;
+				if (window.pwClearScopeErrors) window.pwClearScopeErrors(form);
+				var errs = [];
+				var pEl = ctrl("port");
+				var pStr = window.pwNormNetStr ? window.pwNormNetStr(pEl ? pEl.value : "", "port") : (pEl ? pEl.value.trim() : "");
+				if (pEl && pEl.value !== pStr) pEl.value = pStr;
+				var pn = Number(pStr);
+				if (!pStr || !/^\d+$/.test(pStr) || pn < 1 || pn > 65535) errs.push({ el: pEl, msg: C.port_err });
+				var sepC = ctrl("_enable_http");
+				if (sepC && sepC.checked && vis(row("http_port"))) {
+					var hpEl = ctrl("http_port");
+					var hpStr = window.pwNormNetStr ? window.pwNormNetStr(hpEl ? hpEl.value : "", "port") : (hpEl ? hpEl.value.trim() : "");
+					if (hpEl && hpEl.value !== hpStr) hpEl.value = hpStr;
+					var hpn = Number(hpStr);
+					if (!hpStr || !/^\d+$/.test(hpStr) || hpn < 1 || hpn > 65535) errs.push({ el: hpEl, msg: C.port_err });
+					else if (hpn === pn) errs.push({ el: hpEl, msg: C.same_err });
+				}
+				var authC = ctrl("enable_auth");
+				if (authC && authC.checked) {
+					var uEl = ctrl("username"), pwEl = ctrl("password");
+					var uv = (uEl && uEl.value || "").trim();
+					var pv = String(pwEl && pwEl.value || "");
+					if (!uv) errs.push({ el: uEl, msg: C.user_empty });
+					else if (uv.indexOf(":") !== -1 || /[\x00-\x1f\x7f\s]/.test(uv)) errs.push({ el: uEl, msg: C.user_char });
+					if (!pv.trim()) errs.push({ el: pwEl, msg: C.pass_empty });
+					else if (/[\x00-\x1f\x7f]/.test(pv)) errs.push({ el: pwEl, msg: C.pass_char });
+				}
+				if (errs.length > 0) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					for (var i = 1; i < errs.length; i++) if (window.pwMarkFieldError) window.pwMarkFieldError(errs[i].el, errs[i].msg);
+					if (window.pwFocusFieldError) window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
+					return false;
+				}
+			}
+			function init() {
+				syncStars();
+				var f = document.querySelector("form");
+				if (f && f.getAttribute("data-pw-sk-vld") !== "1") {
+					f.setAttribute("data-pw-sk-vld", "1");
+					f.addEventListener("change", function() { setTimeout(syncStars, 20); }, true);
+					f.addEventListener("submit", onSubmit, true);
+				}
+			}
+			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function() { setTimeout(init, 50); });
+			else setTimeout(init, 50);
+		})();</script>]]
 	end
 end
 

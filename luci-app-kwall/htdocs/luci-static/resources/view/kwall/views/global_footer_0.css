@@ -1,10 +1,8 @@
 #cbi-kwall-socks:not(.pw-socks-mounted),
 .cbi-section:has(> #cbi-kwall-socks):not(.pw-socks-mounted),
-.cbi-section[id="cbi-kwall-@global_delay[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-kwall-@global_forwarding[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-kwall-@global_singbox[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-kwall-@global_other[0]"]:not(.pw-adv-mounted),
-.cbi-section:has(> [id="cbi-kwall-@global_delay[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-kwall-@global_forwarding[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-kwall-@global_singbox[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-kwall-@global_other[0]"]):not(.pw-adv-mounted) {

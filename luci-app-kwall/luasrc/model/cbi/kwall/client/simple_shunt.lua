@@ -524,7 +524,7 @@ o_banner.cfgvalue = function()
 		translate("Added to Direct Bypass"))
 	end
 
-	local sri_jump_prefix = string.format('<script type="text/javascript">window._pwSriBaseUrl=%s;window._pwSriJumpLbl=%s;</script>', api.jsonc.stringify(api.url("rule")) or '""', api.jsonc.stringify(translate("Rule-Set Inspector")) or '"Rule-Set Inspector"')
+	local sri_jump_prefix = string.format('<script type="text/javascript">window._pwSriBaseUrl=%s;window._pwSriJumpLbl=%s;</script>', api.jsonc.stringify(api.url("log")) or '""', api.jsonc.stringify(translate("Rule-Set Inspector")) or '"Rule-Set Inspector"')
 	local shunt_probe_cfg_json = (api.jsonc.stringify({
 		shunt_id = current_node_id,
 		compound_url = api.url("compound_node_check"),
@@ -905,7 +905,7 @@ o_banner.cfgvalue = function()
 				var inp = document.getElementById("pw_spl_try_inp");
 				var q = (inp && inp.value || "").trim();
 				var base = window._pwSriBaseUrl || '%s';
-				location.href = base + '?tab=srs_view' + (q ? ('&q=' + encodeURIComponent(q)) : '');
+				location.href = base + '?type=diag&mode=srs' + (q ? ('&target=' + encodeURIComponent(q)) : '');
 			};
 			window.pwQuickPinFromTry = function(policy) {
 				var inp = document.getElementById("pw_spl_try_inp");
@@ -1018,7 +1018,7 @@ o_banner.cfgvalue = function()
 	api.pcdata(current_node_id),
 	api.pcdata(current_node_id),
 	api.url("log"),
-	api.url("rule"),
+	api.url("log"),
 	api.url("quick_pin_rule"),
 	api.jsonc.stringify(translate("Fast Hot-Reloaded")) or '"Fast Hot-Reloaded"',
 	api.url("undo_quick_pin"),

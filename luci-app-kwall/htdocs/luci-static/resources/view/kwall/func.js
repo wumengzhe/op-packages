@@ -46,12 +46,26 @@ function pwPreview(params) {
 	["node", "type", "protocol", "shunt_group"].forEach(function(key) {
 		url.searchParams.delete("pw_" + key);
 	});
+	const draftMatch = (url.pathname || "").match(/\/node_config\/(new_[A-Za-z0-9_]+)/);
+	if (draftMatch) {
+		const dSid = draftMatch[1];
+		const rmkEl = document.querySelector('input[name="cbid.kwall.' + dSid + '.remarks"]');
+		const grpEl = document.querySelector('input[name="cbid.kwall.' + dSid + '.group"], select[name="cbid.kwall.' + dSid + '.group"]');
+		if (rmkEl && rmkEl.value.trim() !== "") url.searchParams.set("remarks", rmkEl.value.trim());
+		if (grpEl) {
+			const gv = grpEl.value.trim();
+			if (gv && gv.toLowerCase() !== "default") url.searchParams.set("group", gv);
+			else url.searchParams.delete("group");
+		}
+	}
 	Object.keys(params || {}).forEach(function(key) {
 		if (params[key] !== undefined && params[key] !== null) {
 			url.searchParams.set("pw_" + key, params[key]);
+			if (draftMatch && key === "protocol") url.searchParams.set("protocol", params[key]);
 		}
 	});
-	window.location.replace(url.toString());
+	const cleanSearch = url.search ? url.search.replace(/\+/g, "%20") : "";
+	window.location.replace(url.origin + url.pathname + cleanSearch + (url.hash || ""));
 }
 
 function getOption(config, section, opt) {

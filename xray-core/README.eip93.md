@@ -1,14 +1,63 @@
 # AN7581 EIP93 hybrid AES-GCM
 
-Xray 26.11.9-r8 includes an automatic AN7581-only AES-GCM path through Linux AF_ALG.
-EIP93 performs AES-CTR; GHASH stays on the CPU. This is not native hardware GCM.
+Xray 26.11.9-r10 includes an automatic AN7581-only AES-GCM path through Linux AF_ALG.
+EIP93 performs AES-CTR. The CPU runs GHASH.
 
 The ARM64 package build generates a private Go source overlay. It never changes
 the shared toolchain. The overlay is checked against Go 1.27's implementation;
 unknown source layouts fail the build so that they can be reviewed explicitly.
 Go TLS/uTLS and other users of Go AES-GCM can use it. Native Cronet TLS does not.
-TLS framing, nonce management, overlap checks and authentication checks remain
-in their original implementations.
+AF_ALG keeps the original TLS framing, nonce management and overlap checks.
+The input uses two sendmsg iovecs for AAD and payload. Output stays private
+until the kernel succeeds, including in-place decryption.
+
+## Automatic kTLS TX on the AN7581 BSP
+
+Xray checks the board and crypto providers, then reads
+`/sys/module/tls/parameters/tx_rekey` once. With a value of `Y`, the
+default is kernel TLS transmission for eligible connections. On an older
+BSP without this capability, Go or uTLS keeps the original writer.
+The AN7581 kernel needs CONFIG_TLS, the EIP93 and NEON provider preference
+and the TLS 1.3 TX rekey backport.
+
+Only direct VLESS TCP without a flow or extra VLESS encryption and direct
+Trojan TCP are eligible. The TLS implementation must own a raw TCP socket
+and negotiate TLS 1.3 AES-128-GCM or AES-256-GCM. The handshake and receive
+path stay in Go or uTLS. Peer verification and cipher negotiation are
+unchanged. Vision, REALITY, mux, framed transports, QUIC, TLS 1.2 and
+ChaCha20 keep their usual paths.
+
+* Set `XRAY_EIP93_KTLS_DEBUG=1` to confirm successful TX handoff.
+* Set `XRAY_EIP93_KTLS=off` to keep AF_ALG and disable kernel TLS TX.
+  An unset variable or `auto` restores automatic selection.
+* `XRAY_EIP93_KTLS=tx` explicitly requests TX even on an older BSP.
+  Such kernels may reject traffic key changes.
+* `XRAY_EIP93=off` disables both backends.
+
+If initial setup fails, the existing userspace writer stays active.
+After handoff, alerts and handshake records use TLS_SET_RECORD_TYPE.
+A requested KeyUpdate is answered under the current key. Then Xray
+sets the next TX key, IV and sequence before writing more data. A failed
+replacement closes the connection to prevent sending with a stale key.
+
+## TLS 1.3 KeyUpdate regression on the HG5382A
+
+The 5.4.302 BSP with automatic TX was tested using the installed package
+after a firmware upgrade and reboot. With EIP93 and NEON GHASH present,
+`/sys/module/tls/parameters/tx_rekey` reported `Y`. An independent OpenSSL
+peer verified AES-128-GCM and AES-256-GCM over VLESS and Trojan TCP in
+both endpoint roles. Each request required a KeyUpdate reply and a
+byte-for-byte round trip of application data through the same connection.
+Eight concurrent VLESS streams also passed 64 updates per connection.
+
+For a regression, omit `XRAY_EIP93_KTLS`, enable
+`XRAY_EIP93_KTLS_DEBUG=1` and check for `kTLS TX active`. The values
+4865 and 4866 denote TLS 1.3 AES-128-GCM and AES-256-GCM. Request updates
+using `SSL_key_update(ssl, SSL_KEY_UPDATE_REQUESTED)` on the peer, drive
+the handshake, then send and read back data. Repeat with
+`XRAY_EIP93_KTLS=off` and check that the TX activation log is absent.
+On a BSP without the rekey parameter, the automatic mode should also
+leave the userspace writer active.
 
 ## Automatic selection and fallback
 

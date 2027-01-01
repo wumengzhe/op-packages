@@ -425,7 +425,7 @@ window.pwNodeMgrActiveTab = "" + __KWL_C_node_list_tab_header_0.V.init_tab + "";
 					u.searchParams.delete("tab");
 					u.searchParams.delete("group");
 				}
-				var nextUrl = u.pathname + (u.search || "") + (u.hash || "");
+				var nextUrl = u.pathname + (u.search ? u.search.replace(/\+/g, "%20") : "") + (u.hash || "");
 				if (!skipUrlSync) {
 					window.history.replaceState(null, "", nextUrl);
 				}

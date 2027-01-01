@@ -142,71 +142,6 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 			client_changed = true
 			mig_nodes = mig_nodes + 1
 		end
-		if s.override_address ~= nil or s.override_port ~= nil then
-			local ov_addr = trim(tostring(s.override_address or "")):gsub("^%[", ""):gsub("%]$", "")
-			local ov_port = tonumber(s.override_port)
-			local proto = tostring(s.protocol or "")
-			local is_sub = (tostring(s.add_mode or "0") == "2")
-			local locked = is_sub and parse_user_edited_set(s.user_edited) or nil
-			local orig = (is_sub and s.sub_orig and jsonc.parse(s.sub_orig)) or nil
-			if is_sub and type(orig) ~= "table" then orig = {} end
-			local function lock_mig_field(fk, old_v)
-				if not is_sub then return end
-				if orig[fk] == nil then
-					orig[fk] = (old_v ~= nil and old_v ~= "") and old_v or "__nil__"
-				end
-				locked[fk] = true
-			end
-			if ov_addr ~= "" and proto:sub(1, 1) ~= "_" then
-				local orig_host = trim(tostring(s.address or ""))
-				if orig_host ~= "" and not is_ip(orig_host) then
-					if (s.tls == "1" or s.reality == "1") and trim(tostring(s.tls_serverName or "")) == "" then
-						cur:set(cfg, sid, "tls_serverName", orig_host)
-						lock_mig_field("tls_serverName", "")
-					end
-					if s.transport == "ws" and trim(tostring(s.ws_host or "")) == "" then
-						cur:set(cfg, sid, "ws_host", orig_host)
-						lock_mig_field("ws_host", "")
-					elseif s.transport == "httpupgrade" and trim(tostring(s.httpupgrade_host or "")) == "" then
-						cur:set(cfg, sid, "httpupgrade_host", orig_host)
-						lock_mig_field("httpupgrade_host", "")
-					elseif s.transport == "http" and ((type(s.http_host) == "table" and #s.http_host == 0) or (type(s.http_host) ~= "table" and trim(tostring(s.http_host or "")) == "")) then
-						cur:set_list(cfg, sid, "http_host", { orig_host })
-						lock_mig_field("http_host", "")
-					elseif s.transport == "xhttp" and trim(tostring(s.xhttp_host or "")) == "" then
-						cur:set(cfg, sid, "xhttp_host", orig_host)
-						lock_mig_field("xhttp_host", "")
-					end
-				end
-				if ov_addr ~= orig_host then
-					cur:set(cfg, sid, "address", ov_addr)
-					lock_mig_field("address", orig_host)
-				end
-				if ov_port and ov_port >= 1 and ov_port <= 65535 and tostring(ov_port) ~= tostring(s.port or "") then
-					local old_p = tostring(s.port or "")
-					cur:set(cfg, sid, "port", tostring(ov_port))
-					lock_mig_field("port", old_p)
-				end
-			end
-			if is_sub and locked then
-				locked["override_address"] = nil
-				locked["override_port"] = nil
-				orig["override_address"] = nil
-				orig["override_port"] = nil
-				local lstr = format_user_edited_str(locked)
-				if lstr ~= "" then
-					cur:set(cfg, sid, "user_edited", lstr)
-					cur:set(cfg, sid, "sub_orig", jsonc.stringify(orig))
-				else
-					cur:delete(cfg, sid, "user_edited")
-					cur:delete(cfg, sid, "sub_orig")
-				end
-			end
-			cur:delete(cfg, sid, "override_address")
-			cur:delete(cfg, sid, "override_port")
-			client_changed = true
-			mig_nodes = mig_nodes + 1
-		end
 		for _, obs_k in ipairs({
 			"alter_id", "global_padding", "authenticated_length",
 			"plugin_enabled", "plugin", "plugin_opts",
@@ -237,14 +172,32 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 		end
 	end)
 
-	-- 3. Global app obsolete binary path cleanup
+	-- 3. Global app -> migrate optional gh_mirror to global_other & prune empty legacy global_app sections
+	local migrated_gh_mirror = nil
+	local del_gapp_sids = {}
 	cur:foreach(cfg, "global_app", function(ga)
 		local sid = ga[".name"]
-		if cur:get(cfg, sid, "hysteria_file") ~= nil then
-			cur:delete(cfg, sid, "hysteria_file")
-			client_changed = true
+		if not sid then return end
+		local ghm = trim(tostring(ga.gh_mirror or ""))
+		if ghm ~= "" then
+			migrated_gh_mirror = ghm
 		end
+		del_gapp_sids[#del_gapp_sids + 1] = sid
 	end)
+	if migrated_gh_mirror then
+		cur:foreach(cfg, "global_other", function(go)
+			local gsid = go[".name"]
+			if gsid and trim(tostring(go.gh_mirror or "")) == "" then
+				cur:set(cfg, gsid, "gh_mirror", migrated_gh_mirror)
+				client_changed = true
+			end
+			return false
+		end)
+	end
+	for _, sid in ipairs(del_gapp_sids) do
+		cur:delete(cfg, sid)
+		client_changed = true
+	end
 
 	-- 3a. Global legacy chinadns_ng_default_tag 'smart' -> canonical 'none' & retired custom_list toggle cleanup
 	cur:foreach(cfg, "global", function(gl)
@@ -264,24 +217,76 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 			cur:delete(cfg, sid, "hide_from_luci")
 			client_changed = true
 		end
+		if cur:get(cfg, sid, "flush_set_on_reboot") ~= nil then
+			cur:delete(cfg, sid, "flush_set_on_reboot")
+			client_changed = true
+		end
+		if cur:get(cfg, sid, "force_https_soa") ~= nil then
+			cur:delete(cfg, sid, "force_https_soa")
+			client_changed = true
+		end
+		if cur:get(cfg, sid, "remote_rewrite_ttl") ~= nil then
+			cur:delete(cfg, sid, "remote_rewrite_ttl")
+			client_changed = true
+		end
+		if cur:get(cfg, sid, "dns_mode_auto") ~= nil then
+			cur:delete(cfg, sid, "dns_mode_auto")
+			client_changed = true
+		end
+		if cur:get(cfg, sid, "intranet_allowed") ~= nil then
+			cur:delete(cfg, sid, "intranet_allowed")
+			client_changed = true
+		end
+		if finded_com("sing-box") and (gl.dns_mode == "tcp" or gl.dns_mode == "udp") then
+			cur:set(cfg, sid, "dns_mode", "sing-box")
+			if trim(tostring(gl.v2ray_dns_mode or "")) == "" then
+				cur:set(cfg, sid, "v2ray_dns_mode", "doh")
+			end
+			client_changed = true
+		end
 	end)
 
-	-- 3b. Global forwarding legacy default COMMON_TCP_PORTS (split mail ports 465,587,993,995 out of Common Use)
+	-- 3b. Global forwarding & global_other legacy option cleanup
 	cur:foreach(cfg, "global_forwarding", function(gf)
 		local sid = gf[".name"]
-		if sid and gf.tcp_redir_ports == "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418" then
+		if not sid then return end
+		if gf.tcp_redir_ports == "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418" then
 			cur:set(cfg, sid, "tcp_redir_ports", "22,25,53,80,143,443,853,873,5222,8080,8443,9418")
+			client_changed = true
+		end
+		for _, fk in ipairs({ "reload_leak_guard", "udp_not_supported_behaviour", "bypass_node" }) do
+			if cur:get(cfg, sid, fk) ~= nil then
+				cur:delete(cfg, sid, fk)
+				client_changed = true
+			end
+		end
+	end)
+	cur:foreach(cfg, "global_other", function(go)
+		local sid = go[".name"]
+		if sid and cur:get(cfg, sid, "bypass_node") ~= nil then
+			cur:delete(cfg, sid, "bypass_node")
 			client_changed = true
 		end
 	end)
 
 	-- 3c. r75/r77 procd, scheduled auto-restart & 2-tier FakeDNS convergence cleanup
+	local del_gdelay_sids = {}
 	cur:foreach(cfg, "global_delay", function(gd)
 		local sid = gd[".name"]
+		if sid then
+			del_gdelay_sids[#del_gdelay_sids + 1] = sid
+		end
+	end)
+	for _, sid in ipairs(del_gdelay_sids) do
+		cur:delete(cfg, sid)
+		client_changed = true
+	end
+	cur:foreach(cfg, "global_rules", function(gr)
+		local sid = gr[".name"]
 		if not sid then return end
-		for _, dk in ipairs({ "start_daemon", "start_service", "restart_week_mode", "restart_time_mode", "restart_interval_mode" }) do
-			if cur:get(cfg, sid, dk) ~= nil then
-				cur:delete(cfg, sid, dk)
+		for _, rk in ipairs({ "geosite_update", "v2ray_location_asset" }) do
+			if cur:get(cfg, sid, rk) ~= nil then
+				cur:delete(cfg, sid, rk)
 				client_changed = true
 			end
 		end
@@ -293,8 +298,14 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 			cur:delete(cfg, sid, "default_fakedns")
 			client_changed = true
 		end
-		if nd.protocol == "_shunt" and nd.fakedns == "1" then
-			shunt_had_fakedns = true
+		if nd.protocol == "_shunt" then
+			if cur:get(cfg, sid, "simple_takeover") ~= nil then
+				cur:delete(cfg, sid, "simple_takeover")
+				client_changed = true
+			end
+			if nd.fakedns == "1" then
+				shunt_had_fakedns = true
+			end
 		end
 	end)
 	if shunt_had_fakedns then
@@ -485,6 +496,13 @@ local function _migrate_legacy_configs_impl(custom_uci, custom_cfg_name, custom_
 				cur:set(srv_cfg, uid, "tls", "1")
 				server_changed = true
 				mig_srv = mig_srv + 1
+			end
+		end)
+		cur:foreach(srv_cfg, "global", function(sg)
+			local sid = sg[".name"]
+			if sid and (tostring(sg.start_delay or "") == "90" or tostring(sg.start_delay or "") == "0") then
+				cur:delete(srv_cfg, sid, "start_delay")
+				server_changed = true
 			end
 		end)
 	end)

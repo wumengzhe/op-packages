@@ -663,6 +663,32 @@ function gen_crypto_material(kind, param)
 			return { ok = true, kind = kind, ech_key = trim(ech_key), ech_config = trim(ech_cfg), value = trim(ech_key), paired = trim(ech_cfg) }
 		end
 		return { ok = false, message = i18n.translate("Failed to generate ECH keypair.") }
+	elseif kind == "rand_token" then
+		local alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+		local len = tonumber(param) or 16
+		if len < 8 then len = 8 elseif len > 48 then len = 48 end
+		local raw_b = read_urandom_bytes(len)
+		local out_c = {}
+		for i = 1, len do
+			local idx = (raw_b:byte(i) % #alphabet) + 1
+			out_c[i] = alphabet:sub(idx, idx)
+		end
+		return { ok = true, kind = kind, value = table.concat(out_c) }
+	elseif kind == "tls_keypair" then
+		if not sb or sb == "" then
+			return { ok = false, message = i18n.translate("Sing-Box binary not found.") }
+		end
+		local sni = (param ~= "" and param:match("^[A-Za-z0-9%.%-]+$") and not param:find("^%-")) and param or "www.bing.com"
+		local out = sys.exec(string.format("%s generate tls-keypair %s -m 120 2>/dev/null", util.shellquote(sb), util.shellquote(sni))) or ""
+		if not out:find("BEGIN CERTIFICATE", 1, true) then
+			out = sys.exec(string.format("%s generate tls-keypair %s 2>/dev/null", util.shellquote(sb), util.shellquote(sni))) or ""
+		end
+		local cert = out:match("(%-%-%-%-%-BEGIN CERTIFICATE%-%-%-%-%-[%s%S]-%-%-%-%-%-END CERTIFICATE%-%-%-%-%-)")
+		local priv_k = out:match("(%-%-%-%-%-BEGIN [A-Z ]*PRIVATE KEY%-%-%-%-%-[%s%S]-%-%-%-%-%-END [A-Z ]*PRIVATE KEY%-%-%-%-%-)")
+		if cert and priv_k then
+			return { ok = true, kind = kind, certificate = trim(cert), private_key = trim(priv_k), sni = sni }
+		end
+		return { ok = false, message = i18n.translate("Failed to generate self-signed TLS certificate.") }
 	end
 
 	return { ok = false, message = i18n.translate("Unsupported generator type.") }

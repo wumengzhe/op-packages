@@ -1216,8 +1216,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.tls_pinSHA256 = params.pcs
 				result.tls_pubkeySHA256 = params.spki
 				result.tls_CertByName = params.vcn
-				local insecure = params.allowinsecure or params.allowInsecure or params.insecure
-				result.tls_allowInsecure = resolve_tls_insecure(insecure, sub_allowinsecure)
+				if result.reality ~= "1" then
+					local insecure = params.allowinsecure or params.allowInsecure or params.insecure
+					result.tls_allowInsecure = resolve_tls_insecure(insecure, sub_allowinsecure)
+				end
 			end
 
 			if not params.type then params.type = "tcp" end
@@ -1403,8 +1405,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.reality_mldsa65Verify = params.pqv or nil
 					if params.rpq == "0" or params.rpq == "1" then result.reality_pq = params.rpq end
 				end
-				local insecure = params.allowinsecure or params.allowInsecure or params.insecure
-				result.tls_allowInsecure = resolve_tls_insecure(insecure, sub_allowinsecure)
+				if result.reality ~= "1" then
+					local insecure = params.allowinsecure or params.allowInsecure or params.insecure
+					result.tls_allowInsecure = resolve_tls_insecure(insecure, sub_allowinsecure)
+				end
 			end
 
 			result.port = port

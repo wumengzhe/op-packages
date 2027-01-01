@@ -2,7 +2,11 @@
 var __KWL_C_log_log_0 = (window.kwlPopCtx ? window.kwlPopCtx('log_log_0') : ((window.__KWL_Q && window.__KWL_Q.log_log_0 && window.__KWL_Q.log_log_0.shift()) || { V: {}, R: {} }));
 var _kwlT = window._kwlT || function(k) { return (window._KWL_I18N && window._KWL_I18N[k] != null) ? window._KWL_I18N[k] : k; };
 try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1") document.documentElement.setAttribute("data-kwl-privacy", "1"); } catch (e) {}
-	var pwCurLogType = "logbook";
+	function pwDefaultInitialTab() {
+		return (__KWL_C_log_log_0.V.has_singbox === "0") ? "main" : "conns";
+	}
+	var pwLastLogStreamSource = "main";
+	var pwCurLogType = pwDefaultInitialTab();
 	setTimeout(function() { XHR.get('' + __KWL_C_log_log_0.V.url_trace_session_action + '', { act: "status" }, function(x, r) { if (r && r.ok && window.pwSyncTraceSessionBanner) window.pwSyncTraceSessionBanner(r.trace_session); }); }, 150);
 	var pwFirstLoadDone = false;
 	var pwRawContent = "";
@@ -16,9 +20,17 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 			var sp = new URLSearchParams(window.location.search);
 			var t = sp.get("type") || sp.get("tab");
 			if (t === "conn") return "conns";
+			if (t === "logs") return pwLastLogStreamSource || "main";
 			if (t === "main" || t === "node" || t === "dns" || t === "failover" || t === "conns" || t === "diag" || t === "runtime_cfg" || t === "logbook") return t;
+			if (sp.get("mode") || sp.get("autorun") || sp.get("target") || sp.get("extract")) return "diag";
 		} catch (e) {}
-		return "logbook";
+		try {
+			var saved = window.sessionStorage && sessionStorage.getItem("kwl_log_last_type");
+			if (saved === "main" || saved === "node" || saved === "dns" || saved === "failover" || saved === "conns" || saved === "diag" || saved === "runtime_cfg" || saved === "logbook") {
+				return saved;
+			}
+		} catch (e) {}
+		return pwDefaultInitialTab();
 	}
 
 	var pwConnPaused = false;
@@ -567,18 +579,23 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 	window.pwSyncTraceSessionBanner = function(tsObj) {
 		var b = document.getElementById("pw_trace_session_banner");
 		var startBtn = document.getElementById("pw_start_trace_toolbar_btn");
-		if (!b) return;
+		var tabBadge = document.getElementById("pw_logs_trace_badge");
 		if (!tsObj || !tsObj.active) {
 			pwTraceUntilTs = 0;
 			if (pwTraceTickTimer) { clearInterval(pwTraceTickTimer); pwTraceTickTimer = null; }
-			b.style.display = "none";
+			if (b) b.style.display = "none";
 			if (startBtn) startBtn.style.display = "";
+			if (tabBadge) tabBadge.style.display = "none";
 			return;
 		}
 		var left = Number(tsObj.left_sec) || 0;
 		pwTraceUntilTs = Math.floor(Date.now() / 1000) + left;
-		b.style.display = "flex";
+		if (b) b.style.display = "flex";
 		if (startBtn) startBtn.style.display = "none";
+		if (tabBadge) {
+			tabBadge.textContent = "⏺ " + pwFormatTraceMmSs(left);
+			tabBadge.style.display = "inline-flex";
+		}
 		var txt = document.getElementById("pw_trace_countdown_txt");
 		if (txt) txt.textContent = pwFormatTraceMmSs(left);
 		if (!pwTraceTickTimer) {
@@ -588,13 +605,17 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 				if (rem <= 0) {
 					clearInterval(pwTraceTickTimer);
 					pwTraceTickTimer = null;
-					b.style.display = "none";
+					if (b) b.style.display = "none";
 					if (startBtn) startBtn.style.display = "";
+					if (tabBadge) tabBadge.style.display = "none";
 					setTimeout(function() { pwFetchLog(false); }, 1200);
 					return;
 				}
+				var mmss = pwFormatTraceMmSs(rem);
 				var tEl = document.getElementById("pw_trace_countdown_txt");
-				if (tEl) tEl.textContent = pwFormatTraceMmSs(rem);
+				if (tEl) tEl.textContent = mmss;
+				var tbEl = document.getElementById("pw_logs_trace_badge");
+				if (tbEl) tbEl.textContent = "⏺ " + mmss;
 			}, 1000);
 		}
 	};
@@ -2428,6 +2449,15 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 			var pCnt = data.active_count || 0;
 			var dCnt = data.direct_count || 0;
 			var tCnt = (typeof data.total_count === "number") ? data.total_count : (pCnt + dCnt);
+			var connsTabPill = document.getElementById("pw_conns_tab_cnt");
+			if (connsTabPill) {
+				if (tCnt > 0) {
+					connsTabPill.textContent = String(tCnt);
+					connsTabPill.style.display = "inline-flex";
+				} else {
+					connsTabPill.style.display = "none";
+				}
+			}
 			if (cntEl) cntEl.textContent = "" + _kwlT("Active Proxy") + ": " + pCnt + (dCnt > 0 ? (" · " + _kwlT("Direct Connection") + ": " + dCnt) : "");
 			var bAll = document.getElementById("pw_cvf_all");
 			var bPrx = document.getElementById("pw_cvf_proxy");
@@ -2538,27 +2568,312 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 
 	var pwDiagUnifiedMode = "domain";
 	var pwDiagReqSeq = 0;
+	var pwSriCatalog = { items: [], stocks: [], shunt_rules: [], loaded: false, loading: false };
+
+	function pwFmtSriKB(b) {
+		b = Number(b) || 0;
+		if (b <= 0) return "";
+		return b >= 1048576 ? ((b / 1048576).toFixed(1) + " MB") : (Math.max(1, Math.round(b / 1024)) + " KB");
+	}
+
+	function pwBuildSriBindSelectHtml(rsKey) {
+		var rules = (pwSriCatalog.shunt_rules && pwSriCatalog.shunt_rules.length) ? pwSriCatalog.shunt_rules : (pwShuntRulesList || []);
+		if (!rules.length || !rsKey || rsKey.indexOf("geo") !== 0) return "";
+		var opts = rules.map(function(r) {
+			return '<option value="' + pwEsc(r.id) + '">' + pwEsc(r.remarks) + '</option>';
+		}).join("");
+		return '<span style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;">'
+			+ '<select class="cbi-input-select" style="width:auto!important;min-width:110px;padding-top:1px;padding-bottom:1px;padding-left:6px;font-size:11.5px;margin:0!important;">' + opts + '</select>'
+			+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0!important;padding:1px 8px;font-size:11.5px;" data-rs="' + pwEsc(rsKey) + '" onclick="window.pwSriBindRule(this)">+ ' + pwEsc(_kwlT("Add to Shunt")) + '</button></span>';
+	}
+
+	window.pwSriLoadCatalog = function(onDone) {
+		var sriUrl = '' + __KWL_C_log_log_0.V.url_srs_inspector + '';
+		if (!sriUrl) { if (typeof onDone === "function") onDone(); return; }
+		pwSriCatalog.loading = true;
+		fetch(sriUrl + "?action=catalog").then(function(r) { return r.json(); }).then(function(res) {
+			pwSriCatalog.loading = false;
+			if (!res || !res.ok) { if (typeof onDone === "function") onDone(); return; }
+			pwSriCatalog = res;
+			pwSriCatalog.loaded = true;
+			pwSriCatalog.loading = false;
+			if (Array.isArray(res.shunt_rules) && res.shunt_rules.length) {
+				pwShuntRulesList = res.shunt_rules;
+			}
+			var cachedCnt = 0;
+			(res.items || []).forEach(function(it) { if (it.cached) cachedCnt++; });
+			var bdg = document.getElementById("pw_sri_cat_badge");
+			if (bdg) bdg.textContent = "" + _kwlT("Cached .srs") + ": " + cachedCnt;
+			var cbtn = document.getElementById("pw_sri_clean_btn");
+			if (cbtn) {
+				var oc = Number(res.orphan_count) || 0;
+				if (oc > 0) {
+					cbtn.style.display = "inline-flex";
+					cbtn.textContent = "🧹 " + _kwlT("Clean Orphan Cache") + " (" + oc + (res.orphan_bytes ? (" · " + pwFmtSriKB(res.orphan_bytes)) : "") + ")";
+				} else {
+					cbtn.style.display = "none";
+				}
+			}
+			var sel = document.getElementById("pw_sri_target_sel");
+			if (sel) {
+				var prevVal = sel.value || "";
+				var html = "";
+				if (res.stocks && res.stocks.length) {
+					html += '<optgroup label="' + pwEsc(_kwlT("Base Rule Files")) + '">';
+					res.stocks.forEach(function(st) {
+						html += '<option value="' + pwEsc(st.key) + '">📄 ' + pwEsc(st.label) + ' (' + pwFmtSriKB(st.size) + ')</option>';
+					});
+					html += '</optgroup>';
+				}
+				var cachedHtml = "", uncachedHtml = "";
+				(res.items || []).forEach(function(it) {
+					var refTag = (it.refs && it.refs.length) ? " ★" : "";
+					if (it.cached) {
+						cachedHtml += '<option value="' + pwEsc(it.key) + '">✓ ' + pwEsc(it.label) + ' (' + pwFmtSriKB(it.size) + ')' + refTag + '</option>';
+					} else {
+						uncachedHtml += '<option value="' + pwEsc(it.key) + '">⬇ ' + pwEsc(it.label) + ' [' + pwEsc(_kwlT("Not cached")) + ']' + refTag + '</option>';
+					}
+				});
+				if (cachedHtml) html += '<optgroup label="' + pwEsc(_kwlT("Cached Sing-Box .srs Rule-Sets")) + '">' + cachedHtml + '</optgroup>';
+				if (uncachedHtml) html += '<optgroup label="' + pwEsc(_kwlT("Available Catalog .srs (Fetch on Demand)")) + '">' + uncachedHtml + '</optgroup>';
+				sel.innerHTML = html;
+				if (prevVal) sel.value = prevVal;
+			}
+			if (typeof onDone === "function") onDone();
+		}).catch(function() {
+			pwSriCatalog.loading = false;
+			if (typeof onDone === "function") onDone();
+		});
+	};
+
+	window.pwSriEnsureCatalog = function(onDone) {
+		if (pwSriCatalog.loaded) {
+			if (typeof onDone === "function") onDone();
+			return;
+		}
+		window.pwSriLoadCatalog(onDone);
+	};
+
+	window.pwSriShowIdleGuide = function() {
+		var out = document.getElementById("pw_diag_result");
+		if (!out) return;
+		if (out.getAttribute("data-sri-view") === "extract" && out.style.display !== "none") return;
+		out.setAttribute("data-sri-view", "guide");
+		out.style.display = "block";
+		out.innerHTML = '<div class="pw-sri-res" style="font-size:12.5px;opacity:0.86;">📦 '
+			+ pwEsc(_kwlT("Enter a domain or IP above (or click a quick target) to reverse-lookup matching rule-sets, or pick a .srs / base rule file in the toolbar to decompile and preview."))
+			+ '</div>';
+	};
+
+	window.pwSriCleanOrphans = function(btn) {
+		if (!btn) return;
+		btn.disabled = true;
+		var fd = new FormData();
+		fd.append("action", "clean_orphans");
+		fetch('' + __KWL_C_log_log_0.V.url_srs_inspector + '', { method: "POST", body: fd }).then(function(r) { return r.json(); }).then(function(res) {
+			btn.disabled = false;
+			if (!res || !res.ok) return;
+			var msg = "" + _kwlT("Cleaned orphan cache files:") + " " + (res.deleted_count || 0) + (res.freed_bytes ? (" (" + pwFmtSriKB(res.freed_bytes) + ")") : "");
+			if (window.pwToast) window.pwToast(msg, "ok");
+			window.pwSriLoadCatalog();
+		}).catch(function() { btn.disabled = false; });
+	};
+
+	window.pwSriBindRule = function(btn) {
+		if (!btn) return;
+		var rsKey = btn.getAttribute("data-rs") || "";
+		var wrap = btn.parentNode;
+		var sel = wrap && wrap.querySelector("select");
+		if (!sel || !sel.value || !rsKey) return;
+		btn.disabled = true;
+		var fd = new FormData();
+		fd.append("action", "bind_rule");
+		fd.append("rule_id", sel.value);
+		fd.append("rs_key", rsKey);
+		fetch('' + __KWL_C_log_log_0.V.url_srs_inspector + '', { method: "POST", body: fd }).then(function(r) { return r.json(); }).then(function(res) {
+			btn.disabled = false;
+			if (!res || !res.ok) {
+				var em = (res && res.message) || "" + _kwlT("Error") + "";
+				if (window.pwToast) window.pwToast(em, "warn"); else alert(em);
+				return;
+			}
+			btn.textContent = "✓ " + (res.already ? _kwlT("Exists") : _kwlT("Added"));
+			window.pwSriLoadCatalog();
+		}).catch(function() { btn.disabled = false; });
+	};
+
+	window.pwSriLookup = function() {
+		window.pwSyncDiagModeUI("srs");
+		var inp = document.getElementById("pw_diag_inp");
+		var btn = document.getElementById("pw_diag_btn");
+		var out = document.getElementById("pw_diag_result");
+		if (!inp || !out) return;
+		var v = (inp.value || "").trim();
+		if (!v) { inp.focus(); return; }
+		var mySeq = ++pwDiagReqSeq;
+		if (btn) { btn.disabled = true; btn.value = "" + _kwlT("Check...") + ""; }
+		out.setAttribute("data-sri-view", "lookup");
+		out.style.display = "block";
+		out.innerHTML = '<div class="pw-sri-res"><span style="opacity:0.75;font-size:12.5px;">⏳ ' + pwEsc(_kwlT("Scanning rule lists and decompiling cached .srs files...")) + '</span></div>';
+		var shuntHref = '' + __KWL_C_log_log_0.V.url_simple_shunt + '?tab=rules';
+		fetch('' + __KWL_C_log_log_0.V.url_srs_inspector + '?action=lookup&value=' + encodeURIComponent(v)).then(function(r) { return r.json(); }).then(function(res) {
+			if (mySeq !== pwDiagReqSeq) return;
+			if (btn) { btn.disabled = false; window.pwSyncDiagModeUI(pwDiagUnifiedMode); }
+			if (!res || !res.ok) {
+				out.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">' + pwEsc((res && res.message) || "" + _kwlT("Error") + "") + '</div></div>';
+				return;
+			}
+			if (Array.isArray(res.shunt_rules) && res.shunt_rules.length) {
+				pwSriCatalog.shunt_rules = res.shunt_rules;
+				pwShuntRulesList = res.shunt_rules;
+			}
+			var totalHits = (res.hits_custom || []).length + (res.hits_shunt || []).length + (res.hits_stock || []).length + (res.hits_srs || []).length;
+			var h = '<div class="pw-sri-res">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"><b>🔎 ' + pwEsc(res.query) + '</b> '
+				+ '<span class="pw-pill pw-pill-blue" style="font-size:11px;">' + pwEsc(res.query_type) + '</span> '
+				+ '<span class="pw-pill ' + (totalHits > 0 ? 'pw-pill-green' : 'pw-pill-slate') + '" style="font-size:11px;">' + pwEsc(_kwlT("Matches")) + ': ' + totalHits + '</span></div>'
+				+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;">'
+				+ '<span style="font-size:11.5px;opacity:0.72;">' + pwEsc(_kwlT("Scanned cached .srs")) + ': ' + (res.scanned_srs || 0) + '</span>'
+				+ '<button type="button" class="btn cbi-button cbi-button-action pw-diag-tbtn" onclick="pwSwitchDiagUnifiedMode(\'domain\')">🧭 ' + pwEsc(_kwlT("Diagnose via Domain Shunt")) + '</button>'
+				+ '</div></div>';
+			if (totalHits === 0) {
+				h += '<div style="margin-top:10px;font-size:12.5px;opacity:0.8;">' + pwEsc(_kwlT("No match found in Custom/Built-in lists, Stock lists, or locally cached .srs files.")) + '</div>';
+			}
+			if (res.hits_custom && res.hits_custom.length) {
+				h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">1. ' + pwEsc(_kwlT("Custom & Built-in Baseline Lists")) + '</div><div class="pw-sri-hit-list">';
+				res.hits_custom.forEach(function(it) {
+					h += '<div class="pw-sri-hit"><b>' + pwEsc(it.source) + '</b><code>' + pwEsc(it.matched) + '</code></div>';
+				});
+				h += '</div></div>';
+			}
+			if (res.hits_shunt && res.hits_shunt.length) {
+				h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">2. ' + pwEsc(_kwlT("Simple Shunt Inline Rules")) + '</div><div class="pw-sri-hit-list">';
+				res.hits_shunt.forEach(function(it) {
+					h += '<div class="pw-sri-hit"><a href="' + shuntHref + '" style="font-weight:700;">🔀 ' + pwEsc(it.remarks) + '</a><code>' + pwEsc(it.matched) + '</code></div>';
+				});
+				h += '</div></div>';
+			}
+			if (res.hits_stock && res.hits_stock.length) {
+				h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">3. ' + pwEsc(_kwlT("Base Rule Libraries")) + '</div><div class="pw-sri-hit-list">';
+				res.hits_stock.forEach(function(it) {
+					h += '<div class="pw-sri-hit"><b>📄 ' + pwEsc(it.source) + '</b><code>' + pwEsc(it.matched) + '</code></div>';
+				});
+				h += '</div></div>';
+			}
+			if (res.hits_srs && res.hits_srs.length) {
+				h += '<div class="pw-sri-hit-sec"><div class="pw-sri-hit-hdr">4. ' + pwEsc(_kwlT("Matched Sing-Box .srs Rule-Sets")) + '</div><div class="pw-sri-hit-list">';
+				res.hits_srs.forEach(function(it) {
+					var refBadges = (it.refs || []).map(function(rf) {
+						return '<a href="' + shuntHref + '" class="pw-pill pw-pill-purple" style="font-size:11px;text-decoration:none;">✓ ' + pwEsc(rf.remarks) + '</a>';
+					}).join(" ");
+					h += '<div class="pw-sri-hit">'
+						+ '<a href="javascript:void(0)" style="font-weight:700;" data-k="' + pwEsc(it.key) + '" onclick="window.pwSriJumpExtract(this.getAttribute(\'data-k\'))">📦 ' + pwEsc(it.key) + '</a>'
+						+ '<code>' + pwEsc(it.matched) + '</code> ' + refBadges + pwBuildSriBindSelectHtml(it.key) + '</div>';
+				});
+				h += '</div></div>';
+			}
+			h += '</div>';
+			out.innerHTML = h;
+		}).catch(function() {
+			if (mySeq !== pwDiagReqSeq) return;
+			if (btn) { btn.disabled = false; window.pwSyncDiagModeUI(pwDiagUnifiedMode); }
+			out.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">' + pwEsc(_kwlT("Network Error")) + '</div></div>';
+		});
+	};
+
+	window.pwSriJumpExtract = function(key) {
+		window.pwSyncDiagModeUI("srs");
+		window.pwSriEnsureCatalog(function() {
+			var sel = document.getElementById("pw_sri_target_sel");
+			if (sel && key) sel.value = key;
+			window.pwSriExtract(false);
+		});
+	};
+
+	window.pwSriExtract = function(allowDl) {
+		window.pwSyncDiagModeUI("srs");
+		var sel = document.getElementById("pw_sri_target_sel");
+		var flt = document.getElementById("pw_sri_filter_inp");
+		var btn = document.getElementById("pw_sri_extract_btn");
+		var out = document.getElementById("pw_diag_result");
+		if (!sel || !sel.value || !out) return;
+		var target = sel.value;
+		var kw = (flt && flt.value || "").trim();
+		var mySeq = ++pwDiagReqSeq;
+		if (btn) btn.disabled = true;
+		out.setAttribute("data-sri-view", "extract");
+		out.style.display = "block";
+		out.innerHTML = '<div class="pw-sri-res"><span style="opacity:0.75;font-size:12.5px;">⏳ ' + pwEsc(allowDl ? _kwlT("Downloading & decompiling .srs...") : _kwlT("Decompiling rule-set...")) + '</span></div>';
+		var shuntHref = '' + __KWL_C_log_log_0.V.url_simple_shunt + '?tab=rules';
+		fetch('' + __KWL_C_log_log_0.V.url_srs_inspector + '?action=extract&target=' + encodeURIComponent(target) + '&filter=' + encodeURIComponent(kw) + (allowDl ? '&download=1' : ''))
+			.then(function(r) { return r.json(); }).then(function(res) {
+				if (mySeq !== pwDiagReqSeq) return;
+				if (btn) btn.disabled = false;
+				if (!res || !res.ok) {
+					if (res && res.need_download) {
+						out.innerHTML = '<div class="pw-sri-res" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;"><span>' + pwEsc(res.message) + '</span>'
+							+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0!important;" onclick="window.pwSriExtract(true)">⬇ ' + pwEsc(_kwlT("Fetch & Inspect")) + '</button></div>';
+						return;
+					}
+					out.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">' + pwEsc((res && res.message) || "" + _kwlT("Error") + "") + '</div></div>';
+					return;
+				}
+				if (allowDl) window.pwSriLoadCatalog();
+				var tc = res.type_counts || {};
+				var pills = [];
+				["domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr"].forEach(function(k) {
+					if (tc[k] > 0) pills.push('<span class="pw-pill pw-pill-slate" style="font-size:11px;">' + k + ': ' + tc[k] + '</span>');
+				});
+				var refBadges = (res.refs || []).map(function(rf) {
+					return '<a href="' + shuntHref + '" class="pw-pill pw-pill-purple" style="font-size:11px;text-decoration:none;">✓ ' + pwEsc(rf.remarks) + '</a>';
+				}).join(" ");
+				var h = '<div class="pw-sri-res"><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+					+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"><b>📦 ' + pwEsc(res.target) + '</b> '
+					+ '<span class="pw-pill pw-pill-green" style="font-size:11px;">' + pwEsc(_kwlT("Total")) + ': ' + (res.total || 0) + '</span> '
+					+ (kw ? ('<span class="pw-pill pw-pill-blue" style="font-size:11px;">' + pwEsc(_kwlT("Filtered")) + ': ' + (res.matched || 0) + '</span> ') : '')
+					+ pills.join(" ") + ' ' + refBadges + '</div>' + pwBuildSriBindSelectHtml(res.target) + '</div>';
+				if (res.truncated) {
+					h += '<div style="margin-top:6px;font-size:11.5px;opacity:0.74;">' + pwEsc(_kwlT("Showing first 500 entries; enter a filter keyword above to narrow down.")) + '</div>';
+				}
+				h += '<pre class="pw-sri-pre">' + pwEsc((res.entries || []).join("\n") || "(empty)") + '</pre></div>';
+				out.innerHTML = h;
+			}).catch(function() {
+				if (mySeq !== pwDiagReqSeq) return;
+				if (btn) btn.disabled = false;
+				out.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">' + pwEsc(_kwlT("Network Error")) + '</div></div>';
+			});
+	};
 
 	window.pwSyncDiagModeUI = function(mode) {
 		pwDiagUnifiedMode = mode || "domain";
-		["domain", "matrix", "trace"].forEach(function(k) {
+		["domain", "srs", "matrix", "trace"].forEach(function(k) {
 			var el = document.getElementById("pw_dmode_" + k);
 			if (el) el.classList.toggle("is-on", k === pwDiagUnifiedMode);
 		});
 		var isTrace = (pwDiagUnifiedMode === "trace");
+		var isSrs = (pwDiagUnifiedMode === "srs");
 		var qDom = document.getElementById("pw_diag_quick_domain");
 		var qTr = document.getElementById("pw_diag_quick_trace");
+		var srsBar = document.getElementById("pw_diag_srs_subbar");
 		if (qDom) qDom.style.display = isTrace ? "none" : "flex";
 		if (qTr) qTr.style.display = isTrace ? "flex" : "none";
+		if (srsBar) srsBar.style.display = isSrs ? "flex" : "none";
+		if (isSrs && !pwSriCatalog.loaded && !pwSriCatalog.loading) {
+			window.pwSriEnsureCatalog();
+		}
 		var inp = document.getElementById("pw_diag_inp");
 		if (inp) {
 			inp.placeholder = isTrace
 				? "" + _kwlT("Leave blank to trace active proxy node entry, or enter an entry server IP / hostname") + ""
-				: "" + _kwlT("Enter domain or IP to diagnose / trace (leave blank in Entry Trace mode to trace active first-hop entry)") + "";
+				: (isSrs
+					? "" + _kwlT("Enter domain or IP to reverse-lookup across Custom/Built-in lists, Simple Shunt rules & cached .srs rule-sets (e.g. api.openai.com / 91.108.56.1)") + ""
+					: "" + _kwlT("Enter domain or IP to diagnose / trace (leave blank in Entry Trace mode to trace active first-hop entry)") + "");
 		}
 		var btn = document.getElementById("pw_diag_btn");
 		if (btn) {
 			if (isTrace) btn.value = "" + _kwlT("Trace Route") + "";
+			else if (isSrs) btn.value = "" + _kwlT("Lookup Rule-Sets") + "";
 			else if (pwDiagUnifiedMode === "matrix") btn.value = "" + _kwlT("Run Route Matrix") + "";
 			else btn.value = "" + _kwlT("Diagnose Now") + "";
 		}
@@ -2589,6 +2904,10 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 			window.pwRunMatrixSelfCheck();
 		} else if (mode === "trace") {
 			window.pwRunEntryRouteTrace("entry", document.getElementById("pw_diag_btn"));
+		} else if (mode === "srs") {
+			var qs = (document.getElementById("pw_diag_inp")?.value || "").trim();
+			if (qs) window.pwSriLookup();
+			else window.pwSriShowIdleGuide();
 		} else {
 			var qd = (document.getElementById("pw_diag_inp")?.value || "").trim();
 			if (qd) pwRunDiag();
@@ -2599,6 +2918,8 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 		if (pwDiagUnifiedMode === "trace") {
 			var q = (document.getElementById("pw_diag_inp")?.value || "").trim();
 			window.pwRunEntryRouteTrace(q ? "input" : "entry", document.getElementById("pw_diag_btn"));
+		} else if (pwDiagUnifiedMode === "srs") {
+			window.pwSriLookup();
 		} else if (pwDiagUnifiedMode === "matrix") {
 			var qm = (document.getElementById("pw_diag_inp")?.value || "").trim();
 			if (qm) {
@@ -2640,6 +2961,8 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 			inp.value = host;
 			if (pwDiagUnifiedMode === "trace") {
 				window.pwRunEntryRouteTrace("input", document.getElementById("pw_diag_btn"));
+			} else if (pwDiagUnifiedMode === "srs") {
+				window.pwSriLookup();
 			} else {
 				window.pwSyncDiagModeUI("domain");
 				pwRunDiag();
@@ -2692,6 +3015,7 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 		if (!q) { inp.focus(); return; }
 		var mySeq = ++pwDiagReqSeq;
 		if (btn) { btn.disabled = true; btn.value = "" + _kwlT("Check...") + ""; }
+		box.removeAttribute("data-sri-view");
 		box.style.display = "block";
 		box.innerHTML = '<div style="padding:12px;opacity:0.75;">' + _kwlT("Triggering real browser probe, correlating /connections trace, and verifying DNS & outbound routing...") + '</div>';
 		pwTriggerBrowserProbe(q).then(function(clientProbed) {
@@ -2798,6 +3122,7 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 						+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" data-diag-dom="1" data-kind="domain" data-val="' + pwEsc(initV) + '" data-mode="suffix" data-pol="proxy" onclick="pwExecQuickPinEl(this, true)">→ ' + _kwlT("Pin Proxy") + '</button>'
 						+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;" data-diag-dom="1" data-kind="domain" data-val="' + pwEsc(initV) + '" data-mode="suffix" data-pol="block" onclick="pwExecQuickPinEl(this, true)">🚫 ' + _kwlT("Pin Block") + '</button>'
 						+ adjChSel
+						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwSwitchDiagUnifiedMode(\'srs\')">📦 ' + _kwlT("Rule-Set Inspector") + '</button>'
 						+ '<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwRunEntryRouteTrace(\'entry\', this, \'pw_diag_inline_trace_box\')">🛣 ' + _kwlT("Entry Route Trace") + '</button>'
 						+ '</div></div><div id="pw_diag_inline_trace_box" style="display:none;margin-top:10px;"></div>';
 				})();
@@ -2962,16 +3287,38 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 		}
 	}
 
-	function pwSwitchLogTab(type) {
+	function pwSwitchLogTab(type, isUserClick) {
 		pwClosePinPopover();
+		if (type === "conn") type = "conns";
+		if (type === "logs") type = pwLastLogStreamSource || "main";
+		if ((type === "conns" || type === "runtime_cfg") && __KWL_C_log_log_0.V.has_singbox === "0") {
+			type = "main";
+		}
+		if (type === "dns" && (__KWL_C_log_log_0.V.simple_dns_takeover === "1" || !document.getElementById("pw_lsrc_dns"))) {
+			type = "node";
+			if (window.pwToast) {
+				window.pwToast("ℹ " + _kwlT("DNS shunting runs natively inside Sing-Box under Simple Shunt; switched to Core Log."), "info");
+			}
+		}
+		var isLog = (type === "main" || type === "node" || type === "dns" || type === "failover");
+		if (isLog) {
+			pwLastLogStreamSource = type;
+			["main", "node", "failover", "dns"].forEach(function(k) {
+				var btn = document.getElementById("pw_lsrc_" + k);
+				if (btn) btn.classList.toggle("is-on", k === type);
+			});
+		}
 		pwCurLogType = type;
 		pwFirstLoadDone = false;
 		pwRawContent = "";
 		pwLastRendered = null;
+		var topTab = isLog ? "logs" : type;
 		document.querySelectorAll("#pw_log_tabs > li[data-log-type]").forEach(function(li) {
-			li.className = (li.getAttribute("data-log-type") === type) ? "cbi-tab" : "cbi-tab-disabled";
+			li.className = (li.getAttribute("data-log-type") === topTab) ? "cbi-tab" : "cbi-tab-disabled";
 		});
-		var isLog = (type !== "conns" && type !== "diag" && type !== "runtime_cfg" && type !== "logbook");
+		try {
+			if (window.sessionStorage) sessionStorage.setItem("kwl_log_last_type", type);
+		} catch (e) {}
 		var logToolbar = document.getElementById("pw_main_log_toolbar");
 		var logTa = document.getElementById("log_textarea");
 		var connsP = document.getElementById("pw_conns_panel");
@@ -2980,8 +3327,8 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 		var lbP = document.getElementById("pw_logbook_panel");
 		var sbBanner = document.getElementById("pw_log_simple_dns_banner");
 		var disBanner = document.getElementById("pw_log_disabled_banner");
-		if (logToolbar) logToolbar.style.display = isLog ? "" : "none";
-		if (logTa) logTa.style.display = isLog ? "" : "none";
+		if (logToolbar) logToolbar.style.display = isLog ? "flex" : "none";
+		if (logTa) logTa.style.display = isLog ? "block" : "none";
 		if (!isLog) {
 			if (sbBanner) sbBanner.style.display = "none";
 			if (disBanner) disBanner.style.display = "none";
@@ -2994,9 +3341,12 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 			try {
 				var u = new URL(window.location.href);
 				u.searchParams.delete("tab");
-				if (type === "logbook") u.searchParams.delete("type");
+				if (isUserClick) {
+					["mode", "extract", "target", "autorun", "q", "sort"].forEach(function(pk) { u.searchParams.delete(pk); });
+				}
+				if (type === pwDefaultInitialTab()) u.searchParams.delete("type");
 				else u.searchParams.set("type", type);
-				window.history.replaceState(null, "", u.pathname + (u.search || ""));
+				window.history.replaceState(null, "", u.pathname + (u.search ? u.search.replace(/\+/g, "%20") : ""));
 			} catch (e) {}
 		}
 		if (type === "conns") {
@@ -3113,7 +3463,7 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 				+ '<span style="opacity:0.55;">➔</span>'
 				+ '<span>' + _kwlT("Target Outbound") + ': <b>' + pwEsc(outDet) + '</b></span>'
 				+ (res.dns_channel ? ('<span style="opacity:0.55;">·</span><span>DNS: <code>' + pwEsc(res.dns_channel) + '</code></span>') : '')
-				+ '<a href="javascript:void(0)" style="margin-left:auto;text-decoration:underline;" data-qt="' + pwEsc(res.target || q) + '" onclick="pwQuickDiag(this.getAttribute(\'data-qt\'))">' + _kwlT("Full Waterfall Diagnosis") + ' →</a>'
+				+ '<a href="javascript:void(0)" style="margin-left:auto;text-decoration:underline;" data-qt="' + pwEsc(res.target || q) + '" onclick="pwJumpDiagTarget(this.getAttribute(\'data-qt\'))">' + _kwlT("Full Waterfall Diagnosis") + ' →</a>'
 				+ '</div>';
 		});
 	};
@@ -3136,7 +3486,7 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 			pill.style.display = "none";
 			return;
 		}
-		pill.textContent = String(total);
+		pill.textContent = "⚠ " + String(total);
 		pill.className = "pw-pill " + ((Number(errCnt) || 0) > 0 ? "pw-pill-red" : "pw-pill-amber");
 		pill.style.display = "inline-flex";
 	}
@@ -3550,7 +3900,15 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 		for (var i = sliceStart; i < outLines.length; i++) {
 			domParts.push(pwFormatSemanticLogLineHtml(outLines[i]));
 		}
-		ta.innerHTML = domParts.length ? domParts.join("") : '<div class="pw-log-ln" style="opacity:0.55;">' + _kwlT("No log entries to display.") + '</div>';
+		if (domParts.length) {
+			ta.innerHTML = domParts.join("");
+		} else if (pwCurLogType === "failover" && __KWL_C_log_log_0.V.fo_on === "0") {
+			ta.innerHTML = '<div class="pw-log-ln" style="opacity:0.78;">' + pwEsc(_kwlT("Smart Optimal is currently disabled; no probe or failover logs have been generated yet."))
+				+ (__KWL_C_log_log_0.V.url_failover ? (' <a href="' + pwEsc(__KWL_C_log_log_0.V.url_failover) + '" style="font-weight:600;text-decoration:underline;">' + pwEsc(_kwlT("Configure Smart Optimal")) + ' →</a>') : '')
+				+ '</div>';
+		} else {
+			ta.innerHTML = '<div class="pw-log-ln" style="opacity:0.55;">' + _kwlT("No log entries to display.") + '</div>';
+		}
 
 		if (!pwFirstLoadDone) {
 			pwFirstLoadDone = true;
@@ -3854,12 +4212,25 @@ try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1
 				if (cInp) cInp.value = qFilter;
 			}
 			if (pwCurLogType === "diag") {
-				if (qAutorun === "matrix") {
+				var qMode = spInit.get("mode") || "";
+				var qExtract = spInit.get("extract") || "";
+				if (qMode === "srs" || qAutorun === "srs") {
+					window.pwSyncDiagModeUI("srs");
+					if (qExtract) {
+						window.pwSriJumpExtract(qExtract);
+					} else if (qTarget || qFilter) {
+						var sInp = document.getElementById("pw_diag_inp");
+						if (sInp) sInp.value = (qTarget || qFilter).trim();
+						window.pwSriLookup();
+					} else {
+						window.pwSriShowIdleGuide();
+					}
+				} else if (qAutorun === "matrix" || qMode === "matrix") {
 					window.pwSyncDiagModeUI("matrix");
 					window.pwRunMatrixSelfCheck();
 				} else if (qAutorun === "google_area") {
 					setTimeout(function() { window.pwRunGoogleAreaCheck(); }, 180);
-				} else if (qAutorun === "entry_trace") {
+				} else if (qAutorun === "entry_trace" || qMode === "trace") {
 					window.pwSyncDiagModeUI("trace");
 					setTimeout(function() { window.pwRunEntryRouteTrace("entry"); }, 120);
 				} else if (qTarget) {

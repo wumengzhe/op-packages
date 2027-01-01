@@ -2,8 +2,6 @@
 local map = self.map
 local api = map.api
 local fs = api.fs
-local has_old_geosite = fs.access("/tmp/kwall_bak_v2ray/geosite.dat")
-local geo_dir = ((api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "")) .. "/"
 
 local function fmt_size(bytes)
 	bytes = tonumber(bytes) or 0
@@ -50,15 +48,10 @@ local rule_items = {
 	{ key = "chnroute", label = "China IPv4 (chnroute)", info = inspect_rule_file("/usr/share/kwall/rules/chnroute", false) },
 	{ key = "chnroute6", label = "China IPv6 (chnroute6)", info = inspect_rule_file("/usr/share/kwall/rules/chnroute6", false) },
 }
-local geosite_label = "Geosite (geosite.dat · " .. translate("for geosite: tag expansion") .. ")"
-local geosite_disp_path = fs.access(geo_dir .. "geosite.dat") and (geo_dir .. "geosite.dat")
-	or (fs.access("/tmp/etc/kwall_assets/geosite.dat") and "/tmp/etc/kwall_assets/geosite.dat" or (geo_dir .. "geosite.dat"))
-rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = inspect_rule_file(geosite_disp_path, true) }
-
 local sec_id = section or api.resolve_uci_section(map.uci, map.config, "@global_rules[0]", false)
 local checked_cnt = 0
 for _, item in ipairs(rule_items) do
-	local def_chk = (item.key == "geosite") and "0" or "1"
+	local def_chk = "1"
 	item.checked = (tostring(map:get(sec_id, item.key .. "_update") or def_chk) == "1")
 	if item.checked then checked_cnt = checked_cnt + 1 end
 end
@@ -160,9 +153,7 @@ end
 		</div>
 		<div class="pw-rule-actions">
 			<input class="btn cbi-button cbi-button-apply" type="button" id="update_rules_btn" onclick="update_rules(this)" value="<%:Update Selected%>" />
-			<% if has_old_geosite then %>
-			<input class="btn cbi-button cbi-button-reset" type="button" onclick="rollback_rules(this, 'geosite')" value="<%:Rollback%> Geosite" />
-			<% end %>
+			<a class="btn cbi-button cbi-button-neutral" href="<%=api.url('log')%>?type=diag&mode=srs" style="text-decoration:none;">📦 <%:Rule-Set Inspector%> →</a>
 		</div>
 		<div id="pw_ext_rulesets_wrap" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid rgba(127,127,127,0.2);">
 			<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
@@ -180,8 +171,8 @@ end
 
 <% do
 	local _kj = require('luci.jsonc').stringify
-	local _ki = (_kj({ ["Updating..."] = translate("Updating..."), ["Rule Update Log"] = translate("Rule Update Log"), ["Downloading and verifying selected rule files, please wait..."] = translate("Downloading and verifying selected rule files, please wait..."), ["Rule update completed."] = translate("Rule update completed."), ["Rule update finished with warnings."] = translate("Rule update finished with warnings."), ["Rule update failed. Please check the log below."] = translate("Rule update failed. Please check the log below."), ["Error"] = translate("Error"), ["Please select at least one rule item to update."] = translate("Please select at least one rule item to update."), ["Check..."] = translate("Check..."), ["Failed to inspect external rule-set caches."] = translate("Failed to inspect external rule-set caches."), ["Clean Orphan Caches"] = translate("Clean Orphan Caches"), ["Remote Rule-Set Cache"] = translate("Remote Rule-Set Cache"), ["No external custom rule-set URLs referenced in Simple Shunt rules. Built-in SRS rule-sets are verified automatically."] = translate("No external custom rule-set URLs referenced in Simple Shunt rules. Built-in SRS rule-sets are verified automatically."), ["Corrupt / Unverified"] = translate("Corrupt / Unverified"), ["Not Cached"] = translate("Not Cached"), ["Update"] = translate("Update"), ["External rule-set verified & updated"] = translate("External rule-set verified & updated"), ["Upstream rule-set invalid or unreachable; previous valid cache kept safe."] = translate("Upstream rule-set invalid or unreachable; previous valid cache kept safe."), ["Cleaned unreferenced rule-set caches"] = translate("Cleaned unreferenced rule-set caches"), ["Rollbacking..."] = translate("Rollbacking..."), ["Success"] = translate("Success") })):gsub('</', '<\\/')
-	local _kv = (_kj({ ["url_update_rules"] = tostring((api.url("update_rules")) or ''), ["url_rule_update_status"] = tostring((api.url("rule_update_status")) or ''), ["url_external_rulesets_action"] = tostring((api.url("external_rulesets_action")) or ''), ["url_srs_inspector"] = tostring((api.url("srs_inspector")) or ''), ["url_rollback_rules"] = tostring((api.url("rollback_rules")) or '') })):gsub('</', '<\\/')
+	local _ki = (_kj({ ["Updating..."] = translate("Updating..."), ["Rule Update Log"] = translate("Rule Update Log"), ["Downloading and verifying selected rule files, please wait..."] = translate("Downloading and verifying selected rule files, please wait..."), ["Rule update completed."] = translate("Rule update completed."), ["Rule update finished with warnings."] = translate("Rule update finished with warnings."), ["Rule update failed. Please check the log below."] = translate("Rule update failed. Please check the log below."), ["Error"] = translate("Error"), ["Please select at least one rule item to update."] = translate("Please select at least one rule item to update."), ["Check..."] = translate("Check..."), ["Failed to inspect external rule-set caches."] = translate("Failed to inspect external rule-set caches."), ["Clean Orphan Caches"] = translate("Clean Orphan Caches"), ["Remote Rule-Set Cache"] = translate("Remote Rule-Set Cache"), ["No external custom rule-set URLs referenced in Simple Shunt rules. Built-in SRS rule-sets are verified automatically."] = translate("No external custom rule-set URLs referenced in Simple Shunt rules. Built-in SRS rule-sets are verified automatically."), ["Corrupt / Unverified"] = translate("Corrupt / Unverified"), ["Not Cached"] = translate("Not Cached"), ["Update"] = translate("Update"), ["External rule-set verified & updated"] = translate("External rule-set verified & updated"), ["Upstream rule-set invalid or unreachable; previous valid cache kept safe."] = translate("Upstream rule-set invalid or unreachable; previous valid cache kept safe."), ["Cleaned unreferenced rule-set caches"] = translate("Cleaned unreferenced rule-set caches"), ["Success"] = translate("Success") })):gsub('</', '<\\/')
+	local _kv = (_kj({ ["url_update_rules"] = tostring((api.url("update_rules")) or ''), ["url_rule_update_status"] = tostring((api.url("rule_update_status")) or ''), ["url_external_rulesets_action"] = tostring((api.url("external_rulesets_action")) or ''), ["url_srs_inspector"] = tostring((api.url("srs_inspector")) or '') })):gsub('</', '<\\/')
 	local function _kr(v) local rs = tostring(v == nil and '' or v); return (rs ~= '') and rs or 'null' end
 	local _kr_str = table.concat({ "i18n_auto_update_disabled:" .. _kr((api.jsonc.stringify(translate("Auto Update: Disabled")))), "i18n_auto_update_enabled_no:" .. _kr((api.jsonc.stringify(translate("Auto Update: Enabled (no rules checked)")))), "i18n_daily:" .. _kr((api.jsonc.stringify(translate("Daily")))), "i18n_every_monday:" .. _kr((api.jsonc.stringify(translate("Every Monday")))), "i18n_every_s_hours:" .. _kr((api.jsonc.stringify(translate("Every %s hours")))), "i18n_auto_update:" .. _kr((api.jsonc.stringify(translate("Auto Update:")))), "i18n_d_selected:" .. _kr((api.jsonc.stringify(translate("%d selected")))), "cur_week:" .. _kr((api.jsonc.stringify(cur_week))), "cur_time:" .. _kr((api.jsonc.stringify(cur_time))), "cur_iv:" .. _kr((api.jsonc.stringify(cur_iv))) }, ',')
 	write('<script>')

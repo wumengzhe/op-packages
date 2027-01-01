@@ -143,17 +143,14 @@ local function set_node()
 					uci_set(type, "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://cloudflare-dns.com/dns-query,1.1.1.1")
 				end
 			end
-		elseif uci_get(type, "dns_mode_auto") ~= "0" then
-			local cur_dns_mode = uci_get(type, "dns_mode") or ""
-			if cur_dns_mode ~= "tcp" and cur_dns_mode ~= "udp" then
-				local has_sb = api.finded_com("sing-box")
-				local new_dns_mode = has_sb and "sing-box" or "tcp"
-				if cur_dns_mode ~= new_dns_mode then
-					uci_set(type, "dns_mode", new_dns_mode)
-					local cur_dm = uci_get(type, "v2ray_dns_mode")
-					if new_dns_mode == "sing-box" and (not cur_dm or cur_dm == "") then
-						uci_set(type, "v2ray_dns_mode", "doh")
-					end
+		else
+			local has_sb = api.finded_com("sing-box")
+			local new_dns_mode = has_sb and "sing-box" or "tcp"
+			if (uci_get(type, "dns_mode") or "") ~= new_dns_mode then
+				uci_set(type, "dns_mode", new_dns_mode)
+				local cur_dm = uci_get(type, "v2ray_dns_mode")
+				if new_dns_mode == "sing-box" and (not cur_dm or cur_dm == "") then
+					uci_set(type, "v2ray_dns_mode", "doh")
 				end
 			end
 		end
@@ -285,8 +282,8 @@ local function purge_nodes_and_cleanup_refs(selected)
 	end
 
 	local function clear_chain_proxy(t)
-		local preproxy_removed = selected[t.preproxy_node]
-		local to_node_removed = selected[t.to_node]
+		local preproxy_removed = t.preproxy_node and selected[t.preproxy_node]
+		local to_node_removed = t.to_node and selected[t.to_node]
 		if preproxy_removed then
 			uci_del(t[".name"], "preproxy_node")
 		end
@@ -309,7 +306,7 @@ local function purge_nodes_and_cleanup_refs(selected)
 			else
 				nodes_to_delete[#nodes_to_delete + 1] = id
 				if t.add_mode == "2" and t.group and t.group ~= "" then
-					subscription_groups[t.group] = true
+					subscription_groups[t.group:lower()] = true
 				end
 				return
 			end
@@ -379,6 +376,7 @@ local function purge_nodes_and_cleanup_refs(selected)
 			if replacement_node then
 				uci_set(id, "node", replacement_node)
 			else
+				uci_set(id, "node", "default")
 				uci_set(id, "enabled", "0")
 			end
 		end
@@ -407,7 +405,7 @@ local function purge_nodes_and_cleanup_refs(selected)
 
 	uci_foreach("subscribe_list", function(t)
 		clear_chain_proxy(t)
-		if subscription_groups[t.remark] then
+		if t.remark and subscription_groups[t.remark:lower()] then
 			uci_del(t[".name"], "md5")
 		end
 	end)
@@ -456,7 +454,8 @@ local function scan_selected_node_refs(selected)
 		local id = t[".name"]
 		if selected[id] then
 			if t.protocol ~= "_shunt" then
-				remark_by_id[id] = t.remarks or api.get_node_remarks(t) or id
+				local rmk = (t.remarks and t.remarks ~= "") and t.remarks or api.get_node_remarks(t)
+				remark_by_id[id] = (rmk and rmk ~= "") and rmk or id
 			end
 			return
 		end
@@ -583,16 +582,14 @@ local function delete_select_nodes()
 			selected[id] = true
 		end
 	end
-	if redirect ~= "1" and not force then
-		local ref_items = scan_selected_node_refs(selected)
-		if #ref_items > 0 then
-			http_write_json({
-				ok = true,
-				need_confirm = true,
-				ref_items = ref_items,
-			})
-			return
-		end
+	local ref_items = scan_selected_node_refs(selected)
+	if redirect ~= "1" and not force and #ref_items > 0 then
+		http_write_json({
+			ok = true,
+			need_confirm = true,
+			ref_items = ref_items,
+		})
+		return
 	end
 	local deleted_cnt = purge_nodes_and_cleanup_refs(selected)
 	if deleted_cnt == 0 then
@@ -607,8 +604,20 @@ local function delete_select_nodes()
 		uci_save()
 		http.redirect(api.url("node_list"))
 	else
-		uci_save(true, true)
-		http_write_json({ ok = true, deleted = deleted_cnt })
+		local uci_cnt = persist_uci_without_procd_reload()
+		local reloaded = false
+		local need_reload = (#ref_items > 0)
+			or selected[api.get_cache_var("ACL_GLOBAL_node") or ""]
+			or selected[api.get_cache_var("socks_failover") or ""]
+			or selected[api.get_cache_var("FAILOVER_MAIN_NODE") or ""]
+		if need_reload then
+			reloaded = trigger_background_service_reload()
+			if not reloaded and uci_get("@global[0]", "socks_enabled") == "1" then
+				luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+				reloaded = true
+			end
+		end
+		http_write_json({ ok = true, deleted = deleted_cnt, reloaded = reloaded, uci_changes_count = uci_cnt })
 	end
 end
 
@@ -2763,6 +2772,40 @@ local function save_subscribe_quick()
 		return
 	end
 
+	if week_mode == "7" or week_mode == "1" then
+		local norm_tm = api.normalize_net_token(time_mode ~= "" and time_mode or "04:30", "nospace")
+		local hh, mm = norm_tm:match("^(%d%d?):(%d%d)$")
+		local hn, mn = tonumber(hh), tonumber(mm)
+		if not hn or not mn or hn < 0 or hn > 23 or mn < 0 or mn > 59 then
+			http_write_json({ ok = false, message = i18n.translate("Invalid Update Time (expected HH:MM, e.g. 04:30).") })
+			return
+		end
+		time_mode = string.format("%02d:%02d", hn, mn)
+	elseif not time_mode:match("^%d%d?:%d%d$") then
+		time_mode = "04:30"
+	end
+
+	local raw_cf = http.formvalue("country_filter")
+	local clean_cf = nil
+	if raw_cf ~= nil then
+		local norm_cf = api.normalize_net_token(raw_cf, "nospace"):upper()
+		if norm_cf ~= "" then
+			local cf_toks = {}
+			for tok in norm_cf:gmatch("[^,%s;|]+") do
+				local pfx = (tok:sub(1, 1) == "!" or tok:sub(1, 1) == "-") and "!" or ""
+				local cc = (pfx ~= "") and tok:sub(2) or tok
+				if not cc:match("^[A-Z][A-Z]$") then
+					http_write_json({ ok = false, message = i18n.translate("Region filter must use 2-letter ISO codes separated by commas (e.g. HK,JP,!RU).") })
+					return
+				end
+				cf_toks[#cf_toks + 1] = pfx .. cc
+			end
+			clean_cf = table.concat(cf_toks, ",")
+		else
+			clean_cf = ""
+		end
+	end
+
 	if remark == "" then
 		remark = raw_url:match("^https?://([^/:?#]+)") or "Subscribe"
 	end
@@ -2863,10 +2906,8 @@ local function save_subscribe_quick()
 		-- Inherit global filter mode when per-subscription lists are empty
 		fmode = "5"
 	end
-	local raw_cf = http.formvalue("country_filter")
-	if raw_cf ~= nil then
-		local cf = api.trim(raw_cf):upper():gsub("%s+", "")
-		if cf ~= "" then uci_set(sid, "country_filter", cf) else uci:delete(c_config, sid, "country_filter") end
+	if clean_cf ~= nil then
+		if clean_cf ~= "" then uci_set(sid, "country_filter", clean_cf) else uci:delete(c_config, sid, "country_filter") end
 	end
 	local raw_scp = http.formvalue("chain_proxy")
 	if raw_scp ~= nil then
@@ -2957,6 +2998,18 @@ local QUICK_CREATE_PROTOS = {
 	anytls = true, shadowsocks = true, warp = true, masque = true,
 }
 
+local function check_ss2022_key_bytes(method, pwd)
+	local m = tostring(method or ""):lower()
+	if not m:find("^2022%-blake3%-") then return true end
+	local need = m:find("aes%-128", 1) and 16 or 32
+	local s = api.trim(tostring(pwd or ""))
+	if s == "" then return false, need end
+	for part in s:gmatch("[^:]+") do
+		if api.base64_decoded_byte_len(part) ~= need then return false, need end
+	end
+	return true, need
+end
+
 local function save_node_quick()
 	local is_create = (http.formvalue("create") == "1")
 	local id = api.trim(http.formvalue("id") or "")
@@ -2974,13 +3027,14 @@ local function save_node_quick()
 			http_write_json({ ok = false, message = i18n.translate("Node does not exist.") })
 			return
 		end
-		proto = tostring(sec.protocol or "")
+		proto = tostring(sec.protocol or ""):lower()
 	end
 	local remarks = api.trim(http.formvalue("remarks") or "")
 	local group = api.trim(http.formvalue("group") or "")
 	if group:lower() == "default" then group = "" end
 
 	local is_virtual = (proto:find("^_") ~= nil)
+	local is_sb_ext = (api.is_singbox_extended and api.is_singbox_extended()) and true or false
 	local old_rmk = tostring(sec.remarks or "")
 	local old_grp = tostring(sec.group or "")
 	local old_addr = tostring(sec.address or "")
@@ -2996,10 +3050,12 @@ local function save_node_quick()
 	local is_sub_node = (not is_create) and (tostring(sec.add_mode or "0") == "2")
 
 	local addr, port, cp, pre_id, to_id, out_iface
-	local raw_uuid = http.formvalue("uuid")
 	if not is_virtual then
 		addr = api.normalize_net_token(http.formvalue("address") or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
-		port = api.normalize_net_token(http.formvalue("port") or "", "nospace")
+		port = api.normalize_net_token(http.formvalue("port") or "", "port")
+		local is_zero_ep = (proto == "warp") or (proto == "masque" and not is_sb_ext)
+		local has_hy2_hop = (proto == "hysteria2" and not is_create and api.trim(tostring(sec.hysteria2_hop or "")) ~= "")
+
 		if is_create then
 			if proto == "warp" then
 				if addr == "" then addr = "engage.cloudflareclient.com" end
@@ -3009,42 +3065,112 @@ local function save_node_quick()
 				if addr == "" then addr = "162.159.198.1" end
 				if port == "" then port = "443" end
 				if remarks == "" then remarks = "Cloudflare MASQUE" end
-			else
-				if addr == "" then
-					http_write_json({ ok = false, message = i18n.translate("Server address cannot be empty.") })
-					return
-				end
-				if port == "" then
-					http_write_json({ ok = false, message = i18n.translate("Invalid port number.") })
-					return
-				end
-				if proto == "trojan" or proto == "anytls" or (proto == "shadowsocks" and api.trim(http.formvalue("method") or "") ~= "none") then
-					if api.trim(http.formvalue("password") or "") == "" then
-						http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
-						return
-					end
-				elseif proto == "hysteria2" then
-					if api.trim(http.formvalue("hysteria2_auth_password") or "") == "" then
-						http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
-						return
-					end
-				end
-				if remarks == "" then
-					remarks = (PROTO_PRETTY_MAP[proto] or proto:upper()) .. " · " .. addr .. ":" .. port
-				end
 			end
 		elseif remarks == "" then
 			http_write_json({ ok = false, message = i18n.translate("Remark cannot be empty.") })
+			return
+		end
+
+		if addr == "" and not is_zero_ep then
+			http_write_json({ ok = false, message = i18n.translate("Server address cannot be empty.") })
+			return
+		end
+		if addr ~= "" then
+			if proto == "masque" and is_sb_ext and not api.is_ip(addr) then
+				http_write_json({ ok = false, message = i18n.translate("MASQUE server address must be an IPv4 or IPv6 literal.") })
+				return
+			elseif not (api.datatypes.hostname(addr) or api.is_ip(addr)) then
+				http_write_json({ ok = false, message = i18n.translate("Not valid domain name or IP, please re-enter!") })
+				return
+			end
+		end
+
+		if port == "" and not (is_zero_ep or has_hy2_hop) then
+			http_write_json({ ok = false, message = i18n.translate("Port is required (1-65535).") })
 			return
 		end
 		if port ~= "" and (not port:match("^%d+$") or tonumber(port) < 1 or tonumber(port) > 65535) then
 			http_write_json({ ok = false, message = i18n.translate("Invalid port number.") })
 			return
 		end
-		if raw_uuid ~= nil and (proto == "vless" or proto == "vmess" or proto == "tuic") and api.trim(raw_uuid) == "" then
-			http_write_json({ ok = false, message = i18n.translate("UUID cannot be empty.") })
-			return
+
+		local function eff_cred(k)
+			local fv = http.formvalue(k)
+			if fv ~= nil then return api.trim(fv) end
+			return is_create and "" or api.trim(tostring(sec[k] or ""))
 		end
+
+		if proto == "vless" or proto == "vmess" then
+			if eff_cred("uuid") == "" then
+				http_write_json({ ok = false, message = i18n.translate("UUID cannot be empty.") })
+				return
+			end
+		elseif proto == "tuic" then
+			local u_val = eff_cred("uuid")
+			if u_val == "" then
+				http_write_json({ ok = false, message = i18n.translate("UUID cannot be empty.") })
+				return
+			end
+			if not u_val:match("^[0-9a-fA-F]%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") then
+				http_write_json({ ok = false, message = i18n.translate("Invalid UUID format (expected 36-char standard UUID).") })
+				return
+			end
+		elseif proto == "trojan" or proto == "anytls" then
+			if eff_cred("password") == "" then
+				http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
+				return
+			end
+		elseif proto == "hysteria2" then
+			if eff_cred("hysteria2_auth_password") == "" then
+				http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
+				return
+			end
+		elseif proto == "shadowsocks" or proto == "ss" then
+			local eff_m = eff_cred("method")
+			if eff_m == "" then eff_m = "2022-blake3-aes-128-gcm" end
+			local eff_pw = eff_cred("password")
+			if eff_m ~= "none" then
+				if eff_pw == "" then
+					http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
+					return
+				end
+				local ok_k, need_b = check_ss2022_key_bytes(eff_m, eff_pw)
+				if not ok_k then
+					http_write_json({ ok = false, message = i18n.translatef("SS-2022 key must be valid Base64 of %d bytes.", need_b) })
+					return
+				end
+			end
+		elseif proto == "naive" then
+			if eff_cred("username") == "" then
+				http_write_json({ ok = false, message = i18n.translate("Username cannot be empty.") })
+				return
+			end
+			if eff_cred("password") == "" then
+				http_write_json({ ok = false, message = i18n.translate("Password cannot be empty.") })
+				return
+			end
+		elseif proto == "socks" or proto == "http" then
+			local u_val, p_val = eff_cred("username"), eff_cred("password")
+			if (u_val ~= "") ~= (p_val ~= "") then
+				http_write_json({ ok = false, message = i18n.translate("Username and Password must both be filled or both left empty.") })
+				return
+			end
+		end
+
+		if not is_create and tostring(sec.reality or "0") == "1" then
+			local eff_sni = (http.formvalue("tls_serverName") ~= nil)
+				and api.normalize_net_token(http.formvalue("tls_serverName") or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+				or api.trim(tostring(sec.tls_serverName or ""))
+			if eff_sni == "" then
+				http_write_json({ ok = false, message = i18n.translate("TLS Server Name (SNI) is required when REALITY is enabled.") })
+				return
+			end
+		end
+
+		if is_create and remarks == "" then
+			remarks = (PROTO_PRETTY_MAP[proto] or proto:upper()) .. ((addr ~= "" and port ~= "") and (" · " .. addr .. ":" .. port) or "")
+		end
+
 		cp = api.trim(http.formvalue("chain_proxy") or "")
 		pre_id = api.trim(http.formvalue("preproxy_node") or "")
 		to_id = api.trim(http.formvalue("to_node") or "")
@@ -3093,9 +3219,13 @@ local function save_node_quick()
 	if not is_virtual then
 		if addr ~= "" then
 			uci_set(id, "address", addr)
+		elseif not is_create then
+			uci:delete(c_config, id, "address")
 		end
 		if port ~= "" then
 			uci_set(id, "port", port)
+		elseif not is_create then
+			uci:delete(c_config, id, "port")
 		end
 		if proto == "shadowsocks" and http.formvalue("method") ~= nil then
 			local mval = api.trim(http.formvalue("method") or "")
@@ -3901,6 +4031,193 @@ local function lan_socks_share_info()
 	})
 end
 
+local function save_socks_quick()
+	local raw_id = api.trim(http.formvalue("id") or "")
+	local is_create = (raw_id == "")
+	local sec = {}
+	if not is_create then
+		sec = (raw_id:match("^[%w_%-]+$")) and uci_get(raw_id) or nil
+		if not sec or sec[".type"] ~= "socks" then
+			http_write_json({ ok = false, message = i18n.translate("Socks instance does not exist.") })
+			return
+		end
+	end
+
+	local enabled = (http.formvalue("enabled") == "0") and "0" or "1"
+	local auto_enable_main = (http.formvalue("auto_enable_main") == "1")
+	local node = api.trim(http.formvalue("node") or "")
+	if node == "" then node = "default" end
+
+	local p = tonumber(api.trim(http.formvalue("port") or ""))
+	if not p or p ~= math.floor(p) or p < 1 or p > 65535 then
+		http_write_json({ ok = false, message = i18n.translate("Port must be between 1 and 65535.") })
+		return
+	end
+
+	local port_conflict = false
+	uci_foreach("socks", function(sk)
+		if sk[".name"] ~= raw_id then
+			if tonumber(sk.port) == p or (tonumber(sk.http_port or 0) or 0) == p then
+				port_conflict = true
+				return false
+			end
+		end
+	end)
+	if port_conflict then
+		http_write_json({ ok = false, message = i18n.translatef("Listen Port %d is already occupied by another Local Socks instance.", p) })
+		return
+	end
+
+	local has_sb = (api.finded_com("sing-box") ~= nil and api.finded_com("sing-box") ~= false)
+	local mixed = (has_sb and http.formvalue("mixed") == "0") and "0" or "1"
+	local enable_http = (has_sb and http.formvalue("enable_http") == "1")
+	local hp = 0
+	if enable_http then
+		hp = tonumber(api.trim(http.formvalue("http_port") or ""))
+		if not hp or hp ~= math.floor(hp) or hp < 1 or hp > 65535 then
+			http_write_json({ ok = false, message = i18n.translate("Port must be between 1 and 65535.") })
+			return
+		end
+		if hp == p then
+			http_write_json({ ok = false, message = i18n.translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port.") })
+			return
+		end
+		local hp_conflict = false
+		uci_foreach("socks", function(sk)
+			if sk[".name"] ~= raw_id then
+				if tonumber(sk.port) == hp or (tonumber(sk.http_port or 0) or 0) == hp then
+					hp_conflict = true
+					return false
+				end
+			end
+		end)
+		if hp_conflict then
+			http_write_json({ ok = false, message = i18n.translatef("HTTP Listen Port %d is already occupied by another Local Socks instance.", hp) })
+			return
+		end
+	end
+
+	if node == "default" then
+		if not is_create and uci_get("@global[0]", "node") == raw_id then
+			http_write_json({ ok = false, message = i18n.translate("This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node.") })
+			return
+		end
+	else
+		local nsec = (node:match("^[%w_%-]+$")) and uci_get(node) or nil
+		if not nsec or nsec[".type"] ~= "nodes" then
+			http_write_json({ ok = false, message = i18n.translate("Node does not exist.") })
+			return
+		end
+	end
+
+	local bind_local = (http.formvalue("bind_local") == "1") and "1" or "0"
+	local enable_auth = (http.formvalue("enable_auth") == "1") and "1" or "0"
+	local auth_user = api.trim(tostring(http.formvalue("username") or ""))
+	local auth_pass = tostring(http.formvalue("password") or "")
+	if enable_auth == "1" then
+		if auth_user == "" then
+			http_write_json({ ok = false, message = i18n.translate("Username cannot be empty when authentication is enabled.") })
+			return
+		end
+		if auth_user:find(":", 1, true) or auth_user:find("[%c%s]") then
+			http_write_json({ ok = false, message = i18n.translate("Username cannot contain spaces, colons (:), or control characters.") })
+			return
+		end
+		if api.trim(auth_pass) == "" then
+			http_write_json({ ok = false, message = i18n.translate("Password cannot be empty when authentication is enabled.") })
+			return
+		end
+		if auth_pass:find("%c") then
+			http_write_json({ ok = false, message = i18n.translate("Password cannot contain control characters.") })
+			return
+		end
+	end
+
+	local enable_log = (http.formvalue("log") == "1") and "1" or "0"
+	local apply_now = (http.formvalue("apply") == "1")
+	local prev_socks_on = (uci_get("@global[0]", "socks_enabled") == "1")
+
+	local sid = raw_id
+	if is_create then
+		for _ = 1, 8 do
+			local cand = "socks_" .. api.gen_random_char(5)
+			if not uci_get(cand) then
+				sid = cand
+				break
+			end
+		end
+		if sid == "" then sid = "socks_" .. api.gen_random_char(6) end
+		uci:section(c_config, "socks", sid, {
+			enabled = enabled,
+			node = node,
+			port = tostring(p),
+		})
+	else
+		if tostring(sec.enabled or "") ~= enabled then uci_set(sid, "enabled", enabled) end
+		if tostring(sec.node or "") ~= node then uci_set(sid, "node", node) end
+		if tostring(sec.port or "") ~= tostring(p) then uci_set(sid, "port", tostring(p)) end
+	end
+
+	-- Zero unmodified-default UCI bloat: persist only non-default overrides and clean up options returned to default
+	if has_sb then
+		if mixed == "0" then
+			if tostring(sec.mixed or "") ~= "0" then uci_set(sid, "mixed", "0") end
+		elseif sec.mixed ~= nil then
+			uci_del(sid, "mixed")
+		end
+
+		if enable_http and hp > 0 then
+			if tostring(sec.http_port or "") ~= tostring(hp) then uci_set(sid, "http_port", tostring(hp)) end
+		elseif sec.http_port ~= nil then
+			uci_del(sid, "http_port")
+		end
+	end
+
+	if bind_local == "1" then
+		if tostring(sec.bind_local or "") ~= "1" then uci_set(sid, "bind_local", "1") end
+	elseif sec.bind_local ~= nil then
+		uci_del(sid, "bind_local")
+	end
+
+	if enable_auth == "1" then
+		if tostring(sec.enable_auth or "") ~= "1" then uci_set(sid, "enable_auth", "1") end
+		if tostring(sec.username or "") ~= auth_user then uci_set(sid, "username", auth_user) end
+		if tostring(sec.password or "") ~= auth_pass then uci_set(sid, "password", auth_pass) end
+	elseif sec.enable_auth ~= nil then
+		uci_del(sid, "enable_auth")
+	end
+
+	if enable_log == "1" then
+		if tostring(sec.log or "") ~= "1" then uci_set(sid, "log", "1") end
+	elseif sec.log ~= nil then
+		uci_del(sid, "log")
+	end
+
+	if auto_enable_main and enabled == "1" and uci_get("@global[0]", "socks_enabled") ~= "1" then
+		uci_set("@global[0]", "socks_enabled", "1")
+	end
+
+	local changes_cnt = persist_uci_without_procd_reload()
+	local now_socks_on = (uci_get("@global[0]", "socks_enabled") == "1")
+	local now_global_on = (uci_get("@global[0]", "enabled") == "1")
+	local reloaded = false
+	if apply_now and (now_socks_on or now_global_on or prev_socks_on) then
+		luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+		reloaded = true
+	end
+
+	http_write_json({
+		ok = true,
+		created = is_create or nil,
+		id = sid,
+		port = p,
+		http_port = (enable_http and hp > 0) and hp or nil,
+		reloaded = reloaded,
+		socks_enabled = now_socks_on,
+		uci_changes_count = changes_cnt,
+	})
+end
+
 local function preview_subscribe_url()
 	local raw_url = api.trim(http.formvalue("url") or "")
 	local access_mode = api.trim(http.formvalue("access_mode") or "")
@@ -4185,6 +4502,7 @@ M.sub_retry_via_proxy = sub_retry_via_proxy
 M.sub_retry_once_direct = sub_retry_once_direct
 M.batch_assign_urltest_group = batch_assign_urltest_group
 M.lan_socks_share_info = lan_socks_share_info
+M.save_socks_quick = save_socks_quick
 M.dangling_refs_action = dangling_refs_action
 M.probe_warp_endpoints = probe_warp_endpoints
 M.switch_group_to_fallback = switch_group_to_fallback

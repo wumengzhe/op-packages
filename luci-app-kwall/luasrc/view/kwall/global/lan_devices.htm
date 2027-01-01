@@ -1,8 +1,15 @@
 <%
 local api = require "luci.kwall.api"
 local has_shunt_core = api.finded_com("sing-box") and true or false
+local client_proxy_off = (api.uci_get_c("@global[0]", "client_proxy") == "0")
 -%>
 <link rel="stylesheet" href="<%=resource%>/view/kwall/views/global_lan_devices_0.css?v=<%=pcdata((api or require('luci.kwall.api')).get_version())%>" />
+<% if client_proxy_off then %>
+<div class="alert-message warning pw-inline-alert" style="margin-bottom:10px;">
+	<div class="pw-alert-body"><b><%:LAN Client Transparent Proxy Disabled%></b>：<%:LAN client devices currently stay 100% native direct and device rules below are paused.%>
+	<a href="<%=api.url('other')%>?tab=forwarding" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;"><%:Enable in Forwarding Settings%> →</a></div>
+</div>
+<% end %>
 
 <div class="cbi-section">
 	<h3><%:Kernel LAN Access Mode & Shunt Linkage%></h3>
@@ -95,13 +102,103 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			<input id="kw_add_remarks" class="cbi-input-text" type="text" style="flex:1.1 1 170px;min-width:164px;width:auto !important;margin:0 !important;" placeholder="<%:Remark (e.g. NAS / PS5)%>" />
 			<select id="kw_add_policy" class="cbi-input-select" style="flex:1.6 1 230px;min-width:210px;max-width:310px;width:auto !important;margin:0 !important;"></select>
 			<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;flex-shrink:0;" onclick="kwAddCustomDevice(this)"><%:Add & Apply%></button>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;flex-shrink:0;" onclick="kwOpenDeviceDrawer(-1)" title="<%:Device Policy Fine-Tuning%>">⚙ <%:Tune%></button>
+		</div>
+	</div>
+</div>
+
+<div id="kw_dev_tune_drawer_mask" class="pw-side-drawer-mask" onclick="if(event.target===this)window.kwCloseDeviceDrawer()">
+	<div class="pw-side-drawer" role="dialog" aria-modal="true" aria-labelledby="kw_dtd_title">
+		<div class="pw-sd-head">
+			<h4 class="pw-sd-title" id="kw_dtd_title"><%:Device Policy Fine-Tuning%></h4>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;" onclick="window.kwCloseDeviceDrawer()">✕</button>
+		</div>
+		<div class="pw-sd-body">
+			<input type="hidden" id="kw_dtd_old_src" value="" />
+			<div id="kw_dtd_preview_bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"></div>
+
+			<div style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+				<div class="pw-sd-field" id="kw_dtd_bind_sel_wrap" style="display:none;">
+					<label for="kw_dtd_bind_sel"><%:Binding Identifier%></label>
+					<select id="kw_dtd_bind_sel" class="cbi-input-select" onchange="window.kwSyncDeviceDrawerUi()"></select>
+				</div>
+				<div class="pw-sd-field" id="kw_dtd_src_inp_wrap" style="display:none;">
+					<label for="kw_dtd_src_inp"><%:MAC, IPv4/IPv6, or CIDR Subnet%></label>
+					<input id="kw_dtd_src_inp" type="text" class="cbi-input-text" placeholder="AA:BB:CC:DD:EE:FF / 192.168.1.50 / 192.168.2.0/24" spellcheck="false" oninput="window.kwSyncDeviceDrawerUi()" />
+				</div>
+				<div class="pw-sd-field">
+					<label for="kw_dtd_remarks"><%:Device Remark / Alias%></label>
+					<input id="kw_dtd_remarks" type="text" class="cbi-input-text" placeholder="<%:Optional friendly name (e.g. Living Room PS5 / Synology NAS)%>" />
+				</div>
+			</div>
+
+			<div class="pw-sd-field">
+				<label for="kw_dtd_flow_pol">1. <%:Traffic Flow & Outbound Target%></label>
+				<select id="kw_dtd_flow_pol" class="cbi-input-select" onchange="window.kwSyncDeviceDrawerUi()"></select>
+			</div>
+
+			<div id="kw_dtd_port_sec" style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+				<div class="pw-sd-field">
+					<label for="kw_dtd_port_scope">2. <%:Kernel Port Interception Scope%></label>
+					<select id="kw_dtd_port_scope" class="cbi-input-select" onchange="window.kwSyncDeviceDrawerUi()">
+						<option value="follow">🌐 <%:Follow Global Forwarding Ports (Default)%></option>
+						<option value="game_mode">🚀 <%:Game Console Full-Port Accel (Non-CN TCP+UDP 1:65535)%></option>
+						<option value="port_exempt">🎮 <%:Custom Proxied Ports Only (Other High Ports Direct for NAT1)%></option>
+					</select>
+				</div>
+				<div id="kw_dtd_custom_ports_wrap" style="display:none;flex-direction:column;gap:8px;padding-top:2px;">
+					<div class="pw-sd-grid2">
+						<div class="pw-sd-field">
+							<label for="kw_dtd_tp"><%:Proxied TCP%></label>
+							<input id="kw_dtd_tp" type="text" class="cbi-input-text" value="80,443" placeholder="80,443" oninput="window.kwSyncDeviceDrawerUi()" />
+							<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px;">
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('tp','80,443')"><%:Web Only (80,443)%></button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('tp','22,25,53,80,143,443,853,5222,8080,8443')"><%:Common Ports%></button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('tp','1:65535')"><%:All (1:65535)%></button>
+							</div>
+						</div>
+						<div class="pw-sd-field">
+							<label for="kw_dtd_up"><%:Proxied UDP%></label>
+							<input id="kw_dtd_up" type="text" class="cbi-input-text" value="" placeholder="<%:Empty = All Direct%>" oninput="window.kwSyncDeviceDrawerUi()" />
+							<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:2px;">
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('up','')"><%:All Direct%></button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('up','443')">QUIC (443)</button>
+								<button type="button" class="pw-bare-btn kw-filter-chip" style="font-size:11px;padding:1px 7px;" onclick="window.kwSetDtdPortPreset('up','1:65535')"><%:All (1:65535)%></button>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div id="kw_dtd_dns_sec" style="display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+				<div style="display:flex;align-items:center;gap:7px;">
+					<span class="cbi-checkbox">
+						<input id="kw_dtd_nofake" type="checkbox" class="cbi-input-checkbox" onchange="window.kwSyncDeviceDrawerUi()" />
+						<label for="kw_dtd_nofake"></label>
+					</span>
+					<label for="kw_dtd_nofake" style="font-size:12.5px;font-weight:700;cursor:pointer;user-select:none;">3. 🛡 <%:Bypass FakeIP (Force Real DNS IP)%></label>
+				</div>
+				<div style="font-size:11.5px;line-height:1.45;opacity:0.78;padding-left:22px;"><%:Skip 198.18.x.x virtual IPs and return real DNS answers directly (recommended for PS5 / Switch / Xbox / banking apps; reconnect Wi-Fi once after toggling).%></div>
+			</div>
+
+			<div id="kw_dtd_other_rules" style="display:none;padding:8px 10px;border-radius:7px;border:1px solid rgba(139,92,246,0.30);background:rgba(139,92,246,0.07);font-size:11.5px;line-height:1.45;"></div>
+			<div id="kw_dtd_err" style="display:none;padding:8px 10px;border-radius:7px;border:1px solid rgba(220,38,38,0.38);background:rgba(220,38,38,0.09);color:#dc2626;font-size:12px;font-weight:600;line-height:1.45;"></div>
+		</div>
+		<div class="pw-sd-foot">
+			<div>
+				<button type="button" id="kw_dtd_reset_btn" class="btn cbi-button cbi-button-remove" style="display:none;margin:0 !important;" onclick="window.kwResetDeviceDrawer()"><%:Reset to Default%></button>
+			</div>
+			<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="window.kwCloseDeviceDrawer()"><%:Cancel%></button>
+				<button type="button" id="kw_dtd_save_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="window.kwSaveDeviceDrawer()">⚡ <%:Save & Hot-Apply%></button>
+			</div>
 		</div>
 	</div>
 </div>
 
 <% do
 	local _kj = require('luci.jsonc').stringify
-	local _ki = (_kj({ ["Not Whitelisted (Kernel Direct)"] = translate("Not Whitelisted (Kernel Direct)"), ["Allow Proxy (Follow Global / Shunt)"] = translate("Allow Proxy (Follow Global / Shunt)"), ["Game Console Accel (Full-Port 1:65535 + Real DNS)"] = translate("Game Console Accel (Full-Port 1:65535 + Real DNS)"), ["Allow Web (80,443) · High Ports Direct (NAT1)"] = translate("Allow Web (80,443) · High Ports Direct (NAT1)"), ["Follow Global / Default Shunt"] = translate("Follow Global / Default Shunt"), ["Kernel Direct Bypass (NAS / PT / IoT)"] = translate("Kernel Direct Bypass (NAS / PT / IoT)"), ["Gaming Port Bypass (Proxy 80,443 · UDP Direct)"] = translate("Gaming Port Bypass (Proxy 80,443 · UDP Direct)"), ["Whitelist + Pin Simple Shunt Outbound"] = translate("Whitelist + Pin Simple Shunt Outbound"), ["Simple Shunt Device Outbound (Zero Extra RAM)"] = translate("Simple Shunt Device Outbound (Zero Extra RAM)"), ["Escalates non-CN TCP & UDP to full 1:65535 ports in kernel (even when global ports are restricted to common web ports) while keeping Mainland China & LAN traffic 100% direct"] = translate("Escalates non-CN TCP & UDP to full 1:65535 ports in kernel (even when global ports are restricted to common web ports) while keeping Mainland China & LAN traffic 100% direct"), ["Full-Port 1:65535"] = translate("Full-Port 1:65535"), ["Global UDP Proxy is currently disabled or current node does not support UDP"] = translate("Global UDP Proxy is currently disabled or current node does not support UDP"), ["UDP Proxy Off"] = translate("UDP Proxy Off"), ["Default Shunt / Global"] = translate("Default Shunt / Global"), ["Direct"] = translate("Direct"), ["Whitelisted"] = translate("Whitelisted"), ["Kernel Direct (Unwhitelisted)"] = translate("Kernel Direct (Unwhitelisted)"), ["Kernel Direct Bypass (FlowOffload / NAT1)"] = translate("Kernel Direct Bypass (FlowOffload / NAT1)"), ["Default Shunt"] = translate("Default Shunt"), ["Simple Shunt is not currently selected as the active global node"] = translate("Simple Shunt is not currently selected as the active global node"), ["Enable Simple Shunt"] = translate("Enable Simple Shunt"), ["Kernel bypass takes precedence before traffic reaches this Simple Shunt rule"] = translate("Kernel bypass takes precedence before traffic reaches this Simple Shunt rule"), ["Shunt Rule Shadowed"] = translate("Shunt Rule Shadowed"), ["Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)"] = translate("Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)"), ["Real DNS (No FakeIP)"] = translate("Real DNS (No FakeIP)"), ["LAN Devices"] = translate("LAN Devices"), ["Kernel Direct Bypass"] = translate("Kernel Direct Bypass"), ["Game Accel"] = translate("Game Accel"), ["Port Exempt"] = translate("Port Exempt"), ["No FakeIP"] = translate("No FakeIP"), ["Shunt Device Rules"] = translate("Shunt Device Rules"), ["No matching LAN devices found."] = translate("No matching LAN devices found."), ["Online in DHCP/ARP"] = translate("Online in DHCP/ARP"), ["Configured Offline Rule"] = translate("Configured Offline Rule"), ["Bind MAC"] = translate("Bind MAC"), ["This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease."] = translate("This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease."), ["Dynamic IP"] = translate("Dynamic IP"), ["Proxied TCP"] = translate("Proxied TCP"), ["Proxied UDP"] = translate("Proxied UDP"), ["Empty = All Direct"] = translate("Empty = All Direct"), ["Save Ports"] = translate("Save Ports"), ["Enable full 1:65535 TCP+UDP non-CN port acceleration for this console alongside its pinned Simple Shunt node"] = translate("Enable full 1:65535 TCP+UDP non-CN port acceleration for this console alongside its pinned Simple Shunt node"), ["Full-Port Accel"] = translate("Full-Port Accel"), ["Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling."] = translate("Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling."), ["FakeIP Disabled"] = translate("FakeIP Disabled"), ["Disable FakeIP"] = translate("Disable FakeIP"), ["Remove"] = translate("Remove"), ["Device / Hostname"] = translate("Device / Hostname"), ["IP / MAC Identifier"] = translate("IP / MAC Identifier"), ["Effective Kernel → Shunt Path"] = translate("Effective Kernel → Shunt Path"), ["Unified Policy"] = translate("Unified Policy"), ["Error"] = translate("Error"), ["Saved"] = translate("Saved"), ["Network Error"] = translate("Network Error"), ["Access mode updated"] = translate("Access mode updated"), ["All LAN Interfaces (Default)"] = translate("All LAN Interfaces (Default)"), ["Failed to update LAN interface scope"] = translate("Failed to update LAN interface scope"), ["Updated"] = translate("Updated"), ["Failed to load LAN devices"] = translate("Failed to load LAN devices"), ["LAN device list refreshed"] = translate("LAN device list refreshed") })):gsub('</', '<\\/')
+	local _ki = (_kj({ ["Not Whitelisted (Kernel Direct)"] = translate("Not Whitelisted (Kernel Direct)"), ["Allow Proxy (Follow Global / Shunt)"] = translate("Allow Proxy (Follow Global / Shunt)"), ["Game Console Accel (Full-Port 1:65535 + Real DNS)"] = translate("Game Console Accel (Full-Port 1:65535 + Real DNS)"), ["Allow Web (80,443) · High Ports Direct (NAT1)"] = translate("Allow Web (80,443) · High Ports Direct (NAT1)"), ["Follow Global / Default Shunt"] = translate("Follow Global / Default Shunt"), ["Kernel Direct Bypass (NAS / PT / IoT)"] = translate("Kernel Direct Bypass (NAS / PT / IoT)"), ["Gaming Port Bypass (Proxy 80,443 · UDP Direct)"] = translate("Gaming Port Bypass (Proxy 80,443 · UDP Direct)"), ["Whitelist + Pin Simple Shunt Outbound"] = translate("Whitelist + Pin Simple Shunt Outbound"), ["Simple Shunt Device Outbound (Zero Extra RAM)"] = translate("Simple Shunt Device Outbound (Zero Extra RAM)"), ["Escalates non-CN TCP & UDP to full 1:65535 ports in kernel (even when global ports are restricted to common web ports) while keeping Mainland China & LAN traffic 100% direct"] = translate("Escalates non-CN TCP & UDP to full 1:65535 ports in kernel (even when global ports are restricted to common web ports) while keeping Mainland China & LAN traffic 100% direct"), ["Full-Port 1:65535"] = translate("Full-Port 1:65535"), ["Global UDP Proxy is currently disabled or current node does not support UDP"] = translate("Global UDP Proxy is currently disabled or current node does not support UDP"), ["UDP Proxy Off"] = translate("UDP Proxy Off"), ["Default Shunt / Global"] = translate("Default Shunt / Global"), ["Direct"] = translate("Direct"), ["Whitelisted"] = translate("Whitelisted"), ["Kernel Direct (Unwhitelisted)"] = translate("Kernel Direct (Unwhitelisted)"), ["Kernel Direct Bypass (FlowOffload / NAT1)"] = translate("Kernel Direct Bypass (FlowOffload / NAT1)"), ["Default Shunt"] = translate("Default Shunt"), ["Simple Shunt is not currently selected as the active global node"] = translate("Simple Shunt is not currently selected as the active global node"), ["Enable Simple Shunt"] = translate("Enable Simple Shunt"), ["Kernel bypass takes precedence before traffic reaches this Simple Shunt rule"] = translate("Kernel bypass takes precedence before traffic reaches this Simple Shunt rule"), ["Shunt Rule Shadowed"] = translate("Shunt Rule Shadowed"), ["Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)"] = translate("Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)"), ["Real DNS (No FakeIP)"] = translate("Real DNS (No FakeIP)"), ["LAN Devices"] = translate("LAN Devices"), ["Kernel Direct Bypass"] = translate("Kernel Direct Bypass"), ["Game Accel"] = translate("Game Accel"), ["Port Exempt"] = translate("Port Exempt"), ["No FakeIP"] = translate("No FakeIP"), ["Shunt Device Rules"] = translate("Shunt Device Rules"), ["No matching LAN devices found."] = translate("No matching LAN devices found."), ["Online in DHCP/ARP"] = translate("Online in DHCP/ARP"), ["Configured Offline Rule"] = translate("Configured Offline Rule"), ["Bind MAC"] = translate("Bind MAC"), ["This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease."] = translate("This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease."), ["Dynamic IP"] = translate("Dynamic IP"), ["Proxied TCP"] = translate("Proxied TCP"), ["Proxied UDP"] = translate("Proxied UDP"), ["Empty = All Direct"] = translate("Empty = All Direct"), ["Save Ports"] = translate("Save Ports"), ["Enable full 1:65535 TCP+UDP non-CN port acceleration for this console alongside its pinned Simple Shunt node"] = translate("Enable full 1:65535 TCP+UDP non-CN port acceleration for this console alongside its pinned Simple Shunt node"), ["Full-Port Accel"] = translate("Full-Port Accel"), ["Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling."] = translate("Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling."), ["FakeIP Disabled"] = translate("FakeIP Disabled"), ["Disable FakeIP"] = translate("Disable FakeIP"), ["Remove"] = translate("Remove"), ["Device / Hostname"] = translate("Device / Hostname"), ["IP / MAC Identifier"] = translate("IP / MAC Identifier"), ["Effective Kernel → Shunt Path"] = translate("Effective Kernel → Shunt Path"), ["Unified Policy"] = translate("Unified Policy"), ["Error"] = translate("Error"), ["Saved"] = translate("Saved"), ["Network Error"] = translate("Network Error"), ["Access mode updated"] = translate("Access mode updated"), ["All LAN Interfaces (Default)"] = translate("All LAN Interfaces (Default)"), ["Failed to update LAN interface scope"] = translate("Failed to update LAN interface scope"), ["Updated"] = translate("Updated"), ["Failed to load LAN devices"] = translate("Failed to load LAN devices"), ["LAN device list refreshed"] = translate("LAN device list refreshed"), ["Tune"] = translate("Tune"), ["Device Policy Fine-Tuning"] = translate("Device Policy Fine-Tuning"), ["Add Offline Device / Subnet Rule"] = translate("Add Offline Device / Subnet Rule"), ["Bind by MAC Address (Recommended, survives DHCP IP changes)"] = translate("Bind by MAC Address (Recommended, survives DHCP IP changes)"), ["Match by IP Address"] = translate("Match by IP Address"), ["Static DHCP Lease"] = translate("Static DHCP Lease"), ["Not true format, please re-enter!"] = translate("Not true format, please re-enter!"), ["Please enter a valid MAC address, IPv4/IPv6 address, or CIDR subnet."] = translate("Please enter a valid MAC address, IPv4/IPv6 address, or CIDR subnet."), ["Required field"] = translate("Required field"), ["Invalid port or port range (e.g. 80,443,1000:2000)"] = translate("Invalid port or port range (e.g. 80,443,1000:2000)"), ["Saving..."] = translate("Saving...") })):gsub('</', '<\\/')
 	local _kv = (_kj({ ["url_lan_devices_list"] = tostring((api.url("lan_devices_list")) or ''), ["url_lan_access_mode_save"] = tostring((api.url("lan_access_mode_save")) or ''), ["url_lan_ifaces_save"] = tostring((api.url("lan_ifaces_save")) or ''), ["url_lan_device_save"] = tostring((api.url("lan_device_save")) or ''), ["url_simple_shunt"] = tostring((api.url("simple_shunt")) or '') })):gsub('</', '<\\/')
 	local function _kr(v) local rs = tostring(v == nil and '' or v); return (rs ~= '') and rs or 'null' end
 	local _kr_str = table.concat({ "has_shunt_core:" .. _kr((has_shunt_core and "true" or "false")) }, ',')
