@@ -277,7 +277,7 @@ end
 
 --gen cache for nftset from file
 local function gen_cache(set_name, ip_type, input_file, output_file)
-	local tmp_set_name = set_name .. "_tmp_" .. os.time()
+	local tmp_set_name = set_name .. "_tmp_" .. tostring(os.time()) .. "_" .. tostring((api.nixio and api.nixio.getpid and api.nixio.getpid()) or api.gen_random_char(4))
 	local final_set_name = set_name .. "_static"
 	local f_in = io.open(input_file, "r")
 	if not f_in then return false end
@@ -1207,15 +1207,6 @@ if geosite_update == "1" then
 end
 
 local function custom_lists_reference_geosite()
-	for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
-		local content = fs.readfile("/etc/" .. appname .. "/rules/" .. fn) or ""
-		for line in content:gmatch("[^\r\n]+") do
-			local s = api.trim((line or ""):gsub("#.*$", ""))
-			if s ~= "" and s:find("^geosite[/:]") then
-				return true
-			end
-		end
-	end
 	local found_uci_gs = false
 	uci:foreach(appname, "simple_shunt_rule", function(r)
 		if found_uci_gs or r.enabled == "0" then return end
@@ -1280,7 +1271,7 @@ local function try_hot_reload_nft_chnsets()
 	if not api.is_finded("fw4") then return false end
 	if changed_rules.chnroute then
 		local nft4 = rule_path .. "/chnroute.nft"
-		if not fs.access(nft4) then return false end
+		if not fs.access(nft4) or (tonumber(fs.stat(nft4, "size") or 0) or 0) < 32 then return false end
 		if sys.call("nft list set inet kwall kwl_chn_static >/dev/null 2>&1") == 0 then
 			if sys.call('{ echo "flush set inet kwall kwl_chn_static"; cat ' .. api.util.shellquote(nft4) .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
 				return false
@@ -1289,7 +1280,7 @@ local function try_hot_reload_nft_chnsets()
 	end
 	if changed_rules.chnroute6 then
 		local nft6 = rule_path .. "/chnroute6.nft"
-		if not fs.access(nft6) then return false end
+		if not fs.access(nft6) or (tonumber(fs.stat(nft6, "size") or 0) or 0) < 32 then return false end
 		if sys.call("nft list set inet kwall kwl_chn6_static >/dev/null 2>&1") == 0 then
 			if sys.call('{ echo "flush set inet kwall kwl_chn6_static"; cat ' .. api.util.shellquote(nft6) .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
 				return false

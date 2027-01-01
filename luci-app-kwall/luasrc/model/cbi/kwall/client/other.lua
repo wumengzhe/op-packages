@@ -1219,25 +1219,7 @@ s2.anonymous = true
 s2.addremove = true
 s2.extedit = api.url("socks_config", "%s")
 function s2.create(e, t)
-	local uid = "socks_" .. api.gen_random_char(5)
-	local used_ports = {}
-	m:foreach("socks", function(sk)
-		local p = tonumber(sk.port)
-		if p then used_ports[p] = true end
-	end)
-	local next_port = 1081
-	while used_ports[next_port] do
-		next_port = next_port + 1
-	end
-	TypedSection.create(e, uid)
-	m:set(uid, "enabled", "1")
-	m:set(uid, "port", tostring(next_port))
-	m:set(uid, "mixed", "1")
-	m:set(uid, "enable_auth", "0")
-	m:set(uid, "http_port", "0")
-	m:set(uid, "log", "0")
-	m:set(uid, "node", "default")
-	m.uci:save(m.config)
+	local uid = "socks_new_" .. api.gen_random_char(5)
 	luci.http.redirect(e.extedit:format(uid))
 end
 function s2.remove(e, t)

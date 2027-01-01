@@ -38,9 +38,7 @@ s_server.sortable = true
 s_server.template = "cbi/tblsection"
 s_server.extedit = api.url("server_config", "%s")
 function s_server.create(self, section)
-	local uid = api.gen_random_char()
-	TypedSection.create(self, uid)
-	m.uci:save(m.config)
+	local uid = "srv_new_" .. api.gen_random_char(6)
 	luci.http.redirect(self.extedit:format(uid))
 end
 function s_server.remove(self, section)
@@ -84,9 +82,11 @@ e.cfgvalue = function(t, n)
 		else
 			protocol = protocol:gsub("^%l", string.upper)
 		end
-		type = "Sing-Box " .. protocol
+		return "Sing-Box " .. protocol
 	end
-	str = str .. translate(type)
+	if type ~= "" then
+		str = str .. translate(type)
+	end
 	return str
 end
 
@@ -107,9 +107,7 @@ s_user.sortable = true
 s_user.template = "cbi/tblsection"
 s_user.extedit = api.url("server_user_config", "%s")
 s_user.create = function(e, section)
-	local uid = api.gen_random_char()
-	TypedSection.create(e, uid)
-	m.uci:save(m.config)
+	local uid = "usr_new_" .. api.gen_random_char(6)
 	luci.http.redirect(e.extedit:format(uid))
 end
 s_user.remove = function(self, section)

@@ -220,14 +220,10 @@ end
 local backup_files = {
 	"/etc/config/kwall",
 	"/etc/config/kwall_server",
-	"/etc/kwall/rules/block_host",
-	"/etc/kwall/rules/block_ip",
-	"/etc/kwall/rules/direct_host",
-	"/etc/kwall/rules/direct_ip",
-	"/etc/kwall/rules/proxy_host",
-	"/etc/kwall/rules/proxy_ip",
 	"/etc/kwall/rules/domains_excluded",
-	"/etc/kwall/rules/.builtin_migrated"
+}
+local legacy_backup_rule_files = {
+	"block_host", "block_ip", "direct_host", "direct_ip", "proxy_host", "proxy_ip"
 }
 
 local SNAPSHOT_DIR = "/etc/kwall/snapshots"
@@ -498,13 +494,17 @@ end
 
 local SECRET_UCI_KEYS = {
 	password = true, uuid = true, auth_str = true, hysteria2_auth_password = true,
-	wireguard_secret_key = true, wireguard_preshared_key = true, warp_private_key = true,
-	warp_license = true, masque_private_key = true, masque_license = true,
-	masque_warp_private_key = true, reality_privateKey = true,
+	wireguard_secret_key = true, wireguard_private_key = true,
+	wireguard_preshared_key = true, wireguard_preSharedKey = true, wireguard_pre_shared_key = true,
+	warp_private_key = true, warp_auth_token = true, warp_license = true,
+	masque_private_key = true, masque_auth_token = true, masque_license = true, masque_headers = true,
+	masque_warp_private_key = true, reality_privateKey = true, reality_private_key = true,
 	reality_publicKey = true, reality_shortId = true, hysteria2_obfs_password = true,
+	shadowtls_password = true, encryption = true,
+	ss_password = true, tls_key = true, ech_key = true, outbound_node_password = true,
 	ssh_priv_key = true, ssh_priv_key_pp = true, tuic_uuid = true, tuic_password = true,
 	webdav_password = true, webdav_user = true, webdav_url = true,
-	custom_headers = true, info_url = true, custom_override_json = true,
+	custom_headers = true, info_url = true, custom_outbound_json = true, custom_override_json = true,
 }
 
 local function redact_uci_content(raw_text)
@@ -543,7 +543,7 @@ local function build_backup_archive(mods_str, redact_secrets)
 	local mods = parse_mods_set(mods_str)
 	local date = os.date("%y%m%d%H%M")
 	local stage_root = "/tmp/kwl_bk_build_" .. api.gen_random_char(6)
-	local tar_file = "/tmp/kwall-" .. date .. "-backup.tar.gz"
+	local tar_file = stage_root .. ".tar.gz"
 	api.remove(tar_file)
 	fs.mkdirr(stage_root .. "/etc/config")
 	fs.mkdirr(stage_root .. "/etc/kwall/rules")
@@ -599,8 +599,12 @@ local function build_backup_archive(mods_str, redact_secrets)
 		end
 	end
 
-	luci.sys.call("tar -czf " .. util.shellquote(tar_file) .. " -C " .. util.shellquote(stage_root) .. " " .. table.concat(items_to_tar, " ") .. " >/dev/null 2>&1")
+	local tar_rc = luci.sys.call("tar -czf " .. util.shellquote(tar_file) .. " -C " .. util.shellquote(stage_root) .. " " .. table.concat(items_to_tar, " ") .. " >/dev/null 2>&1")
 	api.remove(stage_root)
+	if tar_rc ~= 0 or (tonumber(fs.stat(tar_file, "size") or 0) or 0) < 20 then
+		api.remove(tar_file)
+		return nil, nil, i18n.translate("Failed to build backup archive (check /tmp free space).")
+	end
 
 	local dl_name = "kwall-" .. date .. (redact_secrets and "-redacted-backup.tar.gz" or "-backup.tar.gz")
 	return tar_file, dl_name, nil
@@ -768,25 +772,23 @@ local function inspect_extracted_dir(temp_dir)
 	summary.diff_items = (#diff_items > 0) and diff_items or nil
 
 	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
-	if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
-		simple_util.ensure_user_rule_files_migrated(false)
+	local cur_rule_lines, bk_rule_lines = 0, 0
+	if ok_su and simple_util and simple_util.inspect_custom_rule_lists_ui then
+		local ui_st = simple_util.inspect_custom_rule_lists_ui()
+		cur_rule_lines = tonumber(ui_st and ui_st.user_total) or 0
 	end
 	local bk_is_migrated = is_safe_extracted_reg(temp_dir .. "/etc/kwall/rules/.builtin_migrated")
-	local cur_rule_lines, bk_rule_lines = 0, 0
-	for _, bf in ipairs(backup_files) do
-		local rname = bf:match("^/etc/kwall/rules/([%w_]+)$")
-		if rname and rname ~= "domains_excluded" then
-			cur_rule_lines = cur_rule_lines + count_non_empty_rule_lines(bf)
-			if is_safe_extracted_reg(temp_dir .. bf) then
-				if not bk_is_migrated and ok_su and simple_util and simple_util.strip_builtin_custom_rule_lines then
-					local cleaned = simple_util.strip_builtin_custom_rule_lines(rname, fs.readfile(temp_dir .. bf) or "")
-					for ln in cleaned:gmatch("[^\r\n]+") do
-						local s = api.trim(ln)
-						if s ~= "" and s:sub(1, 1) ~= "#" then bk_rule_lines = bk_rule_lines + 1 end
-					end
-				else
-					bk_rule_lines = bk_rule_lines + count_non_empty_rule_lines(temp_dir .. bf)
+	for _, rname in ipairs(legacy_backup_rule_files) do
+		local lbf = temp_dir .. "/etc/kwall/rules/" .. rname
+		if is_safe_extracted_reg(lbf) then
+			if not bk_is_migrated and ok_su and simple_util and simple_util.strip_builtin_custom_rule_lines then
+				local cleaned = simple_util.strip_builtin_custom_rule_lines(rname, fs.readfile(lbf) or "")
+				for ln in cleaned:gmatch("[^\r\n]+") do
+					local s = api.trim(ln)
+					if s ~= "" and s:sub(1, 1) ~= "#" then bk_rule_lines = bk_rule_lines + 1 end
 				end
+			else
+				bk_rule_lines = bk_rule_lines + count_non_empty_rule_lines(lbf)
 			end
 		end
 	end
@@ -926,21 +928,26 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 
 	if mods.shunt_rules then
 		fs.mkdirr("/etc/kwall/rules")
-		local bk_has_mig = is_safe_extracted_reg(temp_dir .. "/etc/kwall/rules/.builtin_migrated")
-		if not bk_has_mig then
-			api.remove("/etc/kwall/rules/.builtin_migrated")
+		local de_src = temp_dir .. "/etc/kwall/rules/domains_excluded"
+		if is_safe_extracted_reg(de_src) then
+			luci.sys.call("cp -f " .. util.shellquote(de_src) .. " /etc/kwall/rules/domains_excluded")
+			touched_client = true
 		end
-		for _, bf in ipairs(backup_files) do
-			if bf:find("^/etc/kwall/rules/") and is_safe_extracted_reg(temp_dir .. bf) then
-				luci.sys.call("cp -f " .. util.shellquote(temp_dir .. bf) .. " " .. util.shellquote(bf))
-				touched_client = true
+		local has_legacy_rf = false
+		for _, rname in ipairs(legacy_backup_rule_files) do
+			local src = temp_dir .. "/etc/kwall/rules/" .. rname
+			if is_safe_extracted_reg(src) then
+				luci.sys.call("cp -f " .. util.shellquote(src) .. " " .. util.shellquote("/etc/kwall/rules/" .. rname))
+				has_legacy_rf = true
 			end
 		end
-		if not bk_has_mig then
+		if has_legacy_rf then
+			pcall(function() uci:load(c_config) end)
 			local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
-			if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
-				simple_util.ensure_user_rule_files_migrated(true)
+			if ok_su and simple_util and simple_util.migrate_custom_lists_to_simple_shunt then
+				simple_util.migrate_custom_lists_to_simple_shunt(uci)
 			end
+			touched_client = true
 		end
 	end
 
@@ -998,14 +1005,32 @@ local function inspect_backup()
 				result = { status = "error", message = "Missing upload chunk" }
 				return
 			end
+			local MAX_BACKUP_BYTES = 8 * 1024 * 1024
+			if not chunk_index or not total_chunks or chunk_index < 0 or total_chunks < 1 or total_chunks > 128 or chunk_index >= total_chunks or #chunk > 131072 then
+				local bad_tok = http.formvalue("upload_id") or ""
+				if bad_tok:match("^kwl_stage_[%w]+$") then api.remove("/tmp/" .. bad_tok) end
+				result = { status = "error", message = i18n.translate("Archive file exceeds the maximum allowed compressed size limit.") }
+				return
+			end
 			local token = http.formvalue("upload_id") or ""
 			if not token:match("^kwl_stage_[%w]+$") then
+				if chunk_index ~= 0 then
+					result = { status = "error", message = "Invalid upload session token" }
+					return
+				end
 				token = "kwl_stage_" .. api.gen_random_char(10)
 			end
 			file_path = "/tmp/" .. token
 			local decoded = nixio.bin.b64decode(chunk)
 			if not decoded then
+				api.remove(file_path)
 				result = { status = "error", message = "Base64 decode failed" }
+				return
+			end
+			local cur_sz = (chunk_index == 0) and 0 or (tonumber(fs.stat(file_path, "size") or 0) or 0)
+			if (cur_sz + #decoded) > MAX_BACKUP_BYTES then
+				api.remove(file_path)
+				result = { status = "error", message = i18n.translate("Archive file exceeds the maximum allowed compressed size limit.") }
 				return
 			end
 			local fp = io.open(file_path, (chunk_index == 0) and "wb" or "ab")
@@ -1196,10 +1221,10 @@ local function reset_config()
 				end
 			end)
 			fs.mkdirr("/etc/kwall/rules")
-			for _, f in ipairs({ "direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip" }) do
-				fs.writefile("/etc/kwall/rules/" .. f, "")
+			for _, f in ipairs(legacy_backup_rule_files) do
+				api.remove("/etc/kwall/rules/" .. f)
 			end
-			fs.writefile("/etc/kwall/rules/.builtin_migrated", "1\n")
+			api.remove("/etc/kwall/rules/.builtin_migrated")
 			luci.sys.call("cp -f /usr/share/kwall/rules/domains_excluded /etc/kwall/rules/domains_excluded")
 			api.log(" * 恢复默认配置成功。")
 		else
@@ -1393,18 +1418,6 @@ local function srs_inspector()
 		-- Collect geosite:<tag> and geoip:<tag> references from user custom lists & simple_shunt_rule inline domains/ip_cidrs
 		local active_geosite_tags = { cn = true }
 		local active_geoip_tags = { cn = true, private = true }
-		for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
-			local txt = fs.readfile("/etc/kwall/rules/" .. fn) or ""
-			for tag in txt:gmatch("geosite[/:]([%w!@%.%_%-]+)") do
-				active_geosite_tags[tag:lower()] = true
-			end
-		end
-		for _, fn in ipairs({ "direct_ip", "proxy_ip", "block_ip" }) do
-			local txt = fs.readfile("/etc/kwall/rules/" .. fn) or ""
-			for tag in txt:gmatch("geoip[/:]([%w!@%.%_%-]+)") do
-				active_geoip_tags[tag:lower()] = true
-			end
-		end
 		local active_clash_stems = {}
 		uci_foreach("simple_shunt_rule", function(r)
 			for _, dtok in ipairs(simple_util.to_array(r.domains)) do
@@ -1510,7 +1523,7 @@ local function srs_inspector()
 			local st = fpath and fs.stat(fpath) or nil
 			items[#items + 1] = {
 				key = it.key,
-				label = it.label,
+				label = i18n.translate(it.label),
 				group = i18n.translate(it.group),
 				cached = (st ~= nil and (st.size or 0) > 0),
 				size = st and st.size or 0,
@@ -1788,19 +1801,20 @@ local function srs_inspector()
 			return nil
 		end
 
-		if simple_util.ensure_user_rule_files_migrated then
-			simple_util.ensure_user_rule_files_migrated(false)
-		end
+		local pin_uci_map = {
+			block_host  = { sec = "spl_pin_block",  opt = "domains"  },
+			block_ip    = { sec = "spl_pin_block",  opt = "ip_cidrs" },
+			direct_host = { sec = "spl_pin_direct", opt = "domains"  },
+			direct_ip   = { sec = "spl_pin_direct", opt = "ip_cidrs" },
+			proxy_host  = { sec = "spl_pin_proxy",  opt = "domains"  },
+			proxy_ip    = { sec = "spl_pin_proxy",  opt = "ip_cidrs" },
+		}
 		local function read_user_lines(fname)
-			local out = {}
-			local fp = "/etc/" .. c_config .. "/rules/" .. fname
-			if fs.access(fp) then
-				for ln in (fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
-					local s = api.trim(ln:gsub("#.*$", ""))
-					if s ~= "" then out[#out + 1] = s end
-				end
-			end
-			return out
+			local sp = pin_uci_map[fname]
+			if not sp then return {} end
+			local r = uci:get_all(c_config, sp.sec)
+			if not r or r.enabled == "0" then return {} end
+			return simple_util.to_array(r[sp.opt])
 		end
 		local function flatten_builtin_tokens(bkey)
 			local out = {}

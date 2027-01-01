@@ -5,9 +5,43 @@ local m = Map()
 m.redirect = api.url("other") .. "?tab=Socks"
 
 local sec_id = arg[1]
-if not sec_id or not m:get(sec_id) then
+if not sec_id then
 	luci.http.redirect(m.redirect)
 	return m
+end
+
+local function next_free_socks_port(current_sid)
+	local used = {}
+	m:foreach("socks", function(sk)
+		if sk[".name"] ~= current_sid then
+			local p = tonumber(sk.port)
+			if p then used[p] = true end
+			local hp = tonumber(sk.http_port)
+			if hp and hp > 0 then used[hp] = true end
+		end
+	end)
+	local candidate = 1081
+	while used[candidate] do
+		candidate = candidate + 1
+	end
+	return candidate
+end
+
+if not m:get(sec_id) then
+	if not api.is_ephemeral_draft_id(sec_id, "socks_new_") then
+		luci.http.redirect(m.redirect)
+		return m
+	end
+	api.prepare_ephemeral_cbi_draft(m, sec_id, "socks", {
+		enabled = "1",
+		port = tostring(next_free_socks_port(sec_id)),
+		mixed = "1",
+		enable_auth = "0",
+		http_port = "0",
+		bind_local = "0",
+		log = "0",
+		node = "default",
+	})
 end
 
 m:appendTemplate("/cbi/nodes_dynamiclist_com")
@@ -18,21 +52,6 @@ local has_singbox = api.finded_com("sing-box")
 local nodes_table = {}
 for _, e in ipairs(api.get_valid_nodes()) do
 	nodes_table[#nodes_table + 1] = e
-end
-
-local function next_free_socks_port(current_sid)
-	local used = {}
-	m:foreach("socks", function(sk)
-		if sk[".name"] ~= current_sid then
-			local p = tonumber(sk.port)
-			if p then used[p] = true end
-		end
-	end)
-	local candidate = 1081
-	while used[candidate] do
-		candidate = candidate + 1
-	end
-	return candidate
 end
 
 local s = m:section(NamedSection, sec_id, "socks", translate("Socks Config"))
@@ -49,6 +68,7 @@ if m:get("@global[0]", "socks_enabled") ~= "1" then
 		translate("Socks main switch is currently off. Keep checked so this local proxy port starts immediately upon Save & Apply."))
 	auto_socks_main.default = "1"
 	auto_socks_main.rmempty = false
+	auto_socks_main.forcewrite = true
 	auto_socks_main:depends("enabled", true)
 	auto_socks_main.cfgvalue = function() return "1" end
 	auto_socks_main.write = function(self)
@@ -77,6 +97,25 @@ local o_port = s:option(Value, "port", translate("Listen Port"))
 o_port.default = tostring(def_socks_port)
 o_port.datatype = "range(1,65535)"
 o_port.rmempty = false
+o_port.validate = function(self, value, section)
+	local p = tonumber(value)
+	if not p or p < 1 or p > 65535 then
+		return nil, translate("Port must be between 1 and 65535.")
+	end
+	local conflict = false
+	m:foreach("socks", function(sk)
+		if sk[".name"] ~= section then
+			if tonumber(sk.port) == p or (tonumber(sk.http_port or 0) or 0) == p then
+				conflict = true
+				return false
+			end
+		end
+	end)
+	if conflict then
+		return nil, translatef("Listen Port %d is already occupied by another Local Socks instance.", p)
+	end
+	return tostring(p)
+end
 
 if has_singbox then
 	local o_mixed = s:option(Flag, "mixed", translate("Mixed Port (SOCKS5 + HTTP)"),

@@ -108,7 +108,7 @@ function getOption(config, section, opt) {
 		['GB', ['英国', '伦敦', '曼彻斯特'], ['united kingdom', 'britain', 'england', 'london', 'uk', 'gbr', 'lhr']],
 		['DE', ['德国', '法兰克福', '慕尼黑', '柏林'], ['germany', 'frankfurt', 'munich', 'berlin', 'fra', 'deu']],
 		['NL', ['荷兰', '阿姆斯特丹'], ['netherlands', 'holland', 'amsterdam', 'ams', 'nld']],
-		['FR', ['法国', '巴黎', '马赛'], ['france', 'paris', 'cdg', 'fra']],
+		['FR', ['法国', '巴黎', '马赛'], ['france', 'paris', 'cdg', 'mrs']],
 		['RU', ['俄罗斯', '莫斯科', '圣彼得堡', '伯力', '海参崴'], ['russia', 'moscow', 'svo', 'dme', 'rus']],
 		['AU', ['澳大利亚', '澳洲', '悉尼', '墨尔本'], ['australia', 'sydney', 'melbourne', 'syd', 'mel', 'aus']],
 		['IN', ['印度', '孟买', '新德里', '班加罗尔'], ['india', 'mumbai', 'delhi', 'bom']],
