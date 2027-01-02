@@ -727,38 +727,56 @@
 		while (bar.firstChild)
 			bar.removeChild(bar.firstChild);
 
+		if (collected.search) {
+			var sBox = document.createElement('div');
+			sBox.className = 'pw-filter-searchbox' + (st.q ? ' has-query' : '');
+			var sIco = document.createElement('span');
+			sIco.className = 'pw-filter-search-ico';
+			sIco.setAttribute('aria-hidden', 'true');
+			sIco.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>';
+			sBox.appendChild(sIco);
+
+			var input = document.createElement('input');
+			input.type = 'search';
+			input.className = 'pw-filter-search-inp';
+			input.placeholder = T('search');
+			input.title = T('searchHint');
+			input.autocomplete = 'off';
+			input.setAttribute('data-pw-search', '1');
+			input.value = st.q;
+			sBox.appendChild(input);
+
+			var rxBtn = document.createElement('button');
+			rxBtn.type = 'button';
+			rxBtn.setAttribute('data-pw-regex', '1');
+			rxBtn.className = 'pw-bare-btn pw-regex-btn' + (st.regex ? ' is-on' : '');
+			rxBtn.textContent = '.*';
+			rxBtn.title = T('regexHint') || 'Regex (.*)';
+			sBox.appendChild(rxBtn);
+			bar.appendChild(sBox);
+		} else {
+			st.q = '';
+		}
+
 		var keep = {};
 		if (collected.defs.length > 0) {
 			var selGrp = document.createElement('div');
 			selGrp.className = 'pw-filter-selects';
 
-			var ico = document.createElement('span');
-			ico.className = 'pw-filter-ico';
-			ico.title = T('filter');
-			ico.setAttribute('aria-hidden', 'true');
-			ico.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h12L9.5 8.3v4.2l-3 1.5V8.3L2 3z"/></svg>';
-			selGrp.appendChild(ico);
-
 			for (var d = 0; d < collected.defs.length; d++) {
 				var def = collected.defs[d];
-				var lab = document.createElement('label');
-				lab.className = 'pw-filter-lbl';
-				var kSpan = document.createElement('span');
-				kSpan.className = 'pw-filter-k';
-				kSpan.textContent = def.label;
-				lab.appendChild(kSpan);
-
 				var sel = document.createElement('select');
 				sel.className = 'cbi-input-select';
 				sel.setAttribute('data-pw-filter', def.key);
+				sel.title = def.label;
 				var all = document.createElement('option');
 				all.value = '';
-				all.textContent = T('all') + ' (' + collected.rows.length + ')';
+				all.textContent = def.label + ': ' + T('all');
 				sel.appendChild(all);
 				for (var o = 0; o < def.opts.length; o++) {
 					var op = document.createElement('option');
 					op.value = 'v:' + def.opts[o].v;
-					op.textContent = def.opts[o].label + ' (' + def.opts[o].n + ')';
+					op.textContent = def.label + ': ' + def.opts[o].label + ' (' + def.opts[o].n + ')';
 					sel.appendChild(op);
 				}
 				var cur = st.sel[def.key] || '';
@@ -778,8 +796,7 @@
 					keep[def.key] = cur;
 					sel.classList.add('is-active');
 				}
-				lab.appendChild(sel);
-				selGrp.appendChild(lab);
+				selGrp.appendChild(sel);
 			}
 			bar.appendChild(selGrp);
 
@@ -829,41 +846,12 @@
 		}
 		bar.appendChild(togGrp);
 
-		var sGrp = document.createElement('div');
-		sGrp.className = 'pw-filter-search-grp';
-		if (collected.search) {
-			var sBox = document.createElement('div');
-			sBox.className = 'pw-filter-searchbox' + (st.q ? ' has-query' : '');
-			var sIco = document.createElement('span');
-			sIco.className = 'pw-filter-search-ico';
-			sIco.setAttribute('aria-hidden', 'true');
-			sIco.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>';
-			sBox.appendChild(sIco);
+		var metaGrp = document.createElement('div');
+		metaGrp.className = 'pw-filter-meta-grp';
 
-			var input = document.createElement('input');
-			input.type = 'search';
-			input.className = 'pw-filter-search-inp';
-			input.placeholder = T('search');
-			input.title = T('searchHint');
-			input.autocomplete = 'off';
-			input.setAttribute('data-pw-search', '1');
-			input.value = st.q;
-			sBox.appendChild(input);
-
-			var rxBtn = document.createElement('button');
-			rxBtn.type = 'button';
-			rxBtn.setAttribute('data-pw-regex', '1');
-			rxBtn.className = 'pw-bare-btn pw-regex-btn' + (st.regex ? ' is-on' : '');
-			rxBtn.textContent = '.*';
-			rxBtn.title = T('regexHint') || 'Regex (.*)';
-			sBox.appendChild(rxBtn);
-			sGrp.appendChild(sBox);
-		} else {
-			st.q = '';
-		}
 		var count = document.createElement('span');
 		count.className = 'pw-filter-count';
-		sGrp.appendChild(count);
+		metaGrp.appendChild(count);
 
 		var reset = document.createElement('button');
 		reset.type = 'button';
@@ -871,8 +859,9 @@
 		reset.setAttribute('data-pw-reset', '1');
 		reset.textContent = '\u21BA ' + T('reset');
 		reset.title = T('resetHint');
-		sGrp.appendChild(reset);
-		bar.appendChild(sGrp);
+		metaGrp.appendChild(reset);
+
+		bar.appendChild(metaGrp);
 		return bar;
 	}
 

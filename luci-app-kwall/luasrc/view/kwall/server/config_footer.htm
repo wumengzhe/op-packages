@@ -1,42 +1,12 @@
 <%+kwall/include/crypto_gen_helper%>
 <%
 local _sec = self.section or ""
-local _srv_i18n = {
-	req_tip = translate("Required field"),
-	rmk_empty = translate("Remark cannot be empty."),
-	port_req = translate("Listen Port is required (1-65535)."),
-	json_req = translate("Custom Config") .. " " .. translate("Must be JSON text!"),
-	user_req = translate("Please select at least one authorized user."),
-	direct_req = translate("Destination address and valid port (1-65535) are required for Direct forwarding."),
-	host_err = translate("Not valid domain name or IP, please re-enter!"),
-	ss_pwd_req = translate("Shadowsocks password/key cannot be empty."),
-	ss_16b = translate("SS-2022 key must be valid Base64 of 16 bytes."),
-	ss_32b = translate("SS-2022 key must be valid Base64 of 32 bytes."),
-	obfs_req = translate("Obfs Password cannot be empty when Salamander is enabled."),
-	reality_pk = translate("REALITY Private Key must be a valid 32-byte Base64 key."),
-	reality_sid = translate("REALITY Short ID must be an even-length hex string (0-16 hex chars)."),
-	reality_hs = translate("REALITY Handshake Server cannot be empty."),
-	pem_req = translate("Certificate and Private key PEM can not be empty!"),
-	path_req = translate("Certificate and Private key path can not be empty!"),
-	ech_req = translate("ECH Key cannot be empty when ECH is enabled."),
-	wg_addr_req = translate("WireGuard Local Address cannot be empty."),
-	wg_pk_req = translate("WireGuard Private Key must be a valid 32-byte Base64 key."),
-	wg_key_err = translate("WireGuard key must be a valid 32-byte Base64 string."),
-	masque_req = translate("MASQUE Address cannot be empty."),
-	ip_err = translate("Not valid IP format, please re-enter!"),
-	ob_addr_req = translate("Server address cannot be empty."),
-	ob_port_req = translate("Port is required (1-65535)."),
-	ob_pair_err = translate("Username and Password must both be filled or both left empty."),
-	ob_if_req = translate("Select or enter a valid outbound interface name."),
-	uname_err = translate("Username cannot be empty or contain spaces, colons (:), or control characters."),
-	uuid_err = translate("Invalid UUID format."),
-}
 local _kj = require("luci.jsonc").stringify
 -%>
 <script type="text/javascript">
 (function() {
 	var SEC = <%= _kj(tostring(_sec)) %>;
-	var I = <%= (_kj(_srv_i18n) or "{}"):gsub("</", "<\\/") %>;
+	var REQ_TIP = <%= _kj(translate("Required field")) %>;
 	var USER_REQ_P = { vmess:1, vless:1, trojan:1, naive:1, anytls:1, tuic:1, hysteria2:1, wireguard:1 };
 	var IMP_TLS_P = { hysteria2:1, tuic:1, naive:1, anytls:1, masque:1 };
 
@@ -45,52 +15,37 @@ local _kj = require("luci.jsonc").stringify
 			|| document.getElementById("cbi-kwall_server-" + SEC + "-" + opt);
 	}
 	function isRowVis(row) {
-		return !!(row && row.style.display !== "none" && !row.classList.contains("cbi-value-hidden") && row.offsetParent !== null);
-	}
-	function findCtrl(opt) {
-		var row = findRow(opt);
-		if (!row) return null;
-		return row.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea');
+		return !!(row && document.body.contains(row) && row.style.display !== "none" && !row.classList.contains("cbi-value-hidden") && row.offsetParent !== null);
 	}
 	function readVal(opt) {
 		var row = findRow(opt);
-		if (!row) return "";
-		var c = findCtrl(opt);
+		var c = row && row.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea');
 		if (!c) return "";
-		if (c.type === "checkbox") return c.checked ? "1" : "0";
-		return String(c.value || "").trim();
-	}
-	function hasDynListItems(opt) {
-		var row = findRow(opt);
-		if (!row) return false;
-		var items = row.querySelectorAll('input[name^="cbid.kwall_server."], li[data-value]');
-		for (var i = 0; i < items.length; i++) {
-			var v = (items[i].getAttribute("data-value") || items[i].value || "").trim();
-			if (v) return true;
-		}
-		var txt = row.querySelector('input[type="text"]');
-		return !!(txt && txt.value.trim());
+		return c.type === "checkbox" ? (c.checked ? "1" : "0") : String(c.value || "").trim();
 	}
 	function countMultiSelected(opt) {
 		var row = findRow(opt);
 		if (!row) return 0;
 		var chks = row.querySelectorAll('input[type="checkbox"]:checked');
 		if (chks.length > 0) return chks.length;
+		var hids = row.querySelectorAll('input[type="hidden"][name^="cbid."]');
+		var cnt = 0;
+		for (var i = 0; i < hids.length; i++) {
+			if (String(hids[i].value || "").trim() !== "") cnt++;
+		}
+		if (cnt > 0) return cnt;
 		var sel = row.querySelector("select");
-		if (sel && sel.multiple) return sel.selectedOptions ? sel.selectedOptions.length : 0;
-		return 0;
+		return (sel && sel.multiple && sel.selectedOptions) ? sel.selectedOptions.length : 0;
 	}
 	function setRowStar(opt, isReq) {
 		var row = findRow(opt);
-		if (!row || !window.pwSetReqStar) return;
-		var ttl = row.querySelector(".cbi-value-title");
-		if (ttl) window.pwSetReqStar(ttl, !!isReq, I.req_tip);
+		var ttl = row && row.querySelector(".cbi-value-title");
+		if (ttl && window.pwSetReqStar) window.pwSetReqStar(ttl, !!isReq, REQ_TIP);
 	}
 
 	function syncServerCbiStars() {
 		if (!SEC) return;
-		var isUserPage = !!findRow("username") && !findRow("remarks");
-		if (isUserPage) {
+		if (findRow("username") && !findRow("remarks")) {
 			setRowStar("username", true);
 			setRowStar("uuid", true);
 			return;
@@ -107,8 +62,7 @@ local _kj = require("luci.jsonc").stringify
 		setRowStar("d_port", p === "direct");
 
 		var ssM = readVal("ss_method").toLowerCase();
-		var is2022 = (ssM.indexOf("2022-blake3-") === 0);
-		setRowStar("ss_password", p === "shadowsocks" && ssM !== "none" && (is2022 || countMultiSelected("users") === 0));
+		setRowStar("ss_password", p === "shadowsocks" && ssM !== "none" && (ssM.indexOf("2022-blake3-") === 0 || countMultiSelected("users") === 0));
 		setRowStar("hysteria2_obfs_password", p === "hysteria2" && readVal("hysteria2_obfs_type") === "salamander");
 		setRowStar("masque_address", p === "masque");
 		setRowStar("wireguard_local_address", p === "wireguard");
@@ -136,145 +90,6 @@ local _kj = require("luci.jsonc").stringify
 		setRowStar("outbound_node_iface", ob === "_iface");
 	}
 
-	function validateServerCbiForm(ev) {
-		var form = ev && ev.target;
-		if (!form || !SEC) return;
-		var sub = ev.submitter || document.activeElement;
-		if (sub && sub.name && (sub.name.indexOf("cbi.cts.") === 0 || sub.name.indexOf("cbi.rts.") === 0 || sub.classList.contains("cbi-button-reset"))) {
-			return;
-		}
-		if (window.pwClearScopeErrors) window.pwClearScopeErrors(form);
-
-		var errs = [];
-		function pushErr(opt, msg) {
-			var row = findRow(opt);
-			if (!isRowVis(row)) return;
-			var c = findCtrl(opt) || row;
-			errs.push({ el: c, msg: msg });
-		}
-
-		var isUserPage = !!findRow("username") && !findRow("remarks");
-		if (isUserPage) {
-			var un = readVal("username");
-			if (!un || un.length > 64 || /[\x00-\x1f\x7f\s:]/.test(un)) pushErr("username", I.uname_err);
-			var uu = readVal("uuid");
-			if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(uu)) pushErr("uuid", I.uuid_err);
-			["wireguard_public_key", "wireguard_private_key", "wireguard_pre_shared_key"].forEach(function(wk) {
-				var wv = readVal(wk);
-				if (wv && window.pwB64ByteLen && window.pwB64ByteLen(wv) !== 32) pushErr(wk, I.wg_key_err);
-			});
-		} else {
-			if (!readVal("remarks")) pushErr("remarks", I.rmk_empty);
-			var isCustom = (readVal("custom") === "1");
-			if (isCustom) {
-				var cj = readVal("custom_config");
-				if (!cj) pushErr("custom_config", I.json_req);
-				else {
-					try { JSON.parse(cj); } catch (e) { pushErr("custom_config", I.json_req); }
-				}
-			} else {
-				var pCtrl = findCtrl("port");
-				var pStr = window.pwNormNetStr ? window.pwNormNetStr(pCtrl ? pCtrl.value : "", "port") : readVal("port");
-				if (pCtrl && pCtrl.value !== pStr) pCtrl.value = pStr;
-				var pn = Number(pStr);
-				if (!pStr || !/^\d+$/.test(pStr) || pn < 1 || pn > 65535) pushErr("port", I.port_req);
-
-				var p = readVal("protocol").toLowerCase();
-				if (USER_REQ_P[p] && isRowVis(findRow("users")) && countMultiSelected("users") === 0) {
-					pushErr("users", I.user_req);
-				}
-				if (p === "direct") {
-					var daC = findCtrl("d_address");
-					var dpC = findCtrl("d_port");
-					var da = window.pwNormNetStr ? window.pwNormNetStr(daC ? daC.value : "", "nospace").replace(/^\[|\]$/g, "") : readVal("d_address");
-					var dp = window.pwNormNetStr ? window.pwNormNetStr(dpC ? dpC.value : "", "port") : readVal("d_port");
-					if (daC && daC.value !== da) daC.value = da;
-					if (dpC && dpC.value !== dp) dpC.value = dp;
-					if (!da) pushErr("d_address", I.direct_req);
-					else if (window.pwIsValidHostOrIp && !window.pwIsValidHostOrIp(da)) pushErr("d_address", I.host_err);
-					var dpn = Number(dp);
-					if (!dp || !/^\d+$/.test(dp) || dpn < 1 || dpn > 65535) pushErr("d_port", I.direct_req);
-				} else if (p === "shadowsocks") {
-					var ssM = readVal("ss_method").toLowerCase();
-					var spw = readVal("ss_password");
-					if (ssM !== "none") {
-						var is2022 = (ssM.indexOf("2022-blake3-") === 0);
-						if (!spw && (is2022 || countMultiSelected("users") === 0)) {
-							pushErr("ss_password", I.ss_pwd_req);
-						} else if (spw && is2022 && window.pwCheckSs2022Key) {
-							var kChk = window.pwCheckSs2022Key(ssM, spw);
-							if (!kChk.ok) pushErr("ss_password", kChk.needBytes === 16 ? I.ss_16b : I.ss_32b);
-						}
-					}
-				} else if (p === "hysteria2") {
-					if (readVal("hysteria2_obfs_type") === "salamander" && !readVal("hysteria2_obfs_password")) {
-						pushErr("hysteria2_obfs_password", I.obfs_req);
-					}
-				} else if (p === "masque") {
-					if (!hasDynListItems("masque_address")) pushErr("masque_address", I.masque_req);
-				} else if (p === "wireguard") {
-					if (!hasDynListItems("wireguard_local_address")) pushErr("wireguard_local_address", I.wg_addr_req);
-					var wpk = readVal("wireguard_private_key");
-					if (!wpk || (window.pwB64ByteLen && window.pwB64ByteLen(wpk) !== 32)) pushErr("wireguard_private_key", I.wg_pk_req);
-					var wpub = readVal("wireguard_public_key");
-					if (wpub && window.pwB64ByteLen && window.pwB64ByteLen(wpub) !== 32) pushErr("wireguard_public_key", I.wg_key_err);
-				}
-
-				var isReality = isRowVis(findRow("reality")) && readVal("reality") === "1";
-				if (isReality) {
-					var rpk = readVal("reality_private_key");
-					if (!rpk || (window.pwB64ByteLen && window.pwB64ByteLen(rpk) !== 32)) pushErr("reality_private_key", I.reality_pk);
-					var rsid = readVal("reality_shortId");
-					if (rsid && (rsid.length > 16 || (rsid.length % 2 !== 0) || !/^[0-9a-fA-F]+$/.test(rsid))) pushErr("reality_shortId", I.reality_sid);
-					var rhs = readVal("reality_handshake_server");
-					if (!rhs) pushErr("reality_handshake_server", I.reality_hs);
-					else if (window.pwIsValidHostOrIp && !window.pwIsValidHostOrIp(rhs)) pushErr("reality_handshake_server", I.host_err);
-					var rhp = Number(readVal("reality_handshake_server_port"));
-					if (!rhp || rhp < 1 || rhp > 65535) pushErr("reality_handshake_server_port", I.ob_port_req);
-				} else {
-					var tlsOn = !!IMP_TLS_P[p] || (isRowVis(findRow("tls")) && readVal("tls") === "1");
-					if (tlsOn) {
-						if (readVal("tls_use_pem") === "1") {
-							if (!readVal("tls_certificate")) pushErr("tls_certificate", I.pem_req);
-							if (!readVal("tls_key")) pushErr("tls_key", I.pem_req);
-						} else {
-							if (!readVal("tls_certificateFile")) pushErr("tls_certificateFile", I.path_req);
-							if (!readVal("tls_keyFile")) pushErr("tls_keyFile", I.path_req);
-						}
-					}
-				}
-				if (isRowVis(findRow("ech")) && readVal("ech") === "1" && !readVal("ech_key")) {
-					pushErr("ech_key", I.ech_req);
-				}
-
-				var ob = readVal("outbound_node");
-				if (ob === "_socks" || ob === "_http") {
-					var oba = readVal("outbound_node_address");
-					if (!oba) pushErr("outbound_node_address", I.ob_addr_req);
-					else if (window.pwIsValidHostOrIp && !window.pwIsValidHostOrIp(oba)) pushErr("outbound_node_address", I.host_err);
-					var obp = Number(readVal("outbound_node_port"));
-					if (!obp || obp < 1 || obp > 65535) pushErr("outbound_node_port", I.ob_port_req);
-					var obu = readVal("outbound_node_username");
-					var obpw = readVal("outbound_node_password");
-					if ((obu !== "") !== (obpw !== "")) pushErr(obu === "" ? "outbound_node_username" : "outbound_node_password", I.ob_pair_err);
-				} else if (ob === "_iface") {
-					var obif = readVal("outbound_node_iface");
-					if (!obif || !/^[A-Za-z0-9._:-]+$/.test(obif)) pushErr("outbound_node_iface", I.ob_if_req);
-				}
-			}
-		}
-
-		if (errs.length > 0) {
-			ev.preventDefault();
-			ev.stopPropagation();
-			for (var i = 1; i < errs.length; i++) {
-				if (window.pwMarkFieldError) window.pwMarkFieldError(errs[i].el, errs[i].msg);
-			}
-			if (window.pwFocusFieldError) window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
-			return false;
-		}
-	}
-
 	function bootServerCfgUx() {
 		syncServerCbiStars();
 		var form = document.querySelector("form");
@@ -282,7 +97,7 @@ local _kj = require("luci.jsonc").stringify
 			form.setAttribute("data-pw-srv-vld", "1");
 			form.addEventListener("change", function() { setTimeout(syncServerCbiStars, 20); }, true);
 			form.addEventListener("input", function() { setTimeout(syncServerCbiStars, 20); }, true);
-			form.addEventListener("submit", validateServerCbiForm, true);
+			document.addEventListener("dependency-update", function() { setTimeout(syncServerCbiStars, 10); });
 		}
 	}
 	if (document.readyState === "loading") {

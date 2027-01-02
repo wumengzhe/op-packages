@@ -580,6 +580,108 @@
 		});
 	};
 
+	// Patch LuCI's global cbi_submit() so "Save & Apply" (type="button" onclick="cbi_submit(this, 'cbi.apply')")
+	// dispatches a real cancelable 'submit' event instead of calling form.submit() directly and bypassing validation.
+	function pwInstallValidatedCbiSubmit() {
+		if (window.cbi_submit && window.cbi_submit.__pwValidatedCbiSubmit) return;
+		var _origCbiSubmit = (typeof window.cbi_submit === 'function') ? window.cbi_submit : null;
+		var wrapped = function (elem, name, value, action) {
+			var nm = (name != null) ? String(name) : '';
+			var elNm = (elem && elem.name != null) ? String(elem.name) : '';
+			var skipValidation = (
+				nm === 'cbi.skip' || nm === 'cbi.cancel' ||
+				/^cbi\.(rts|del|rns|cns|cts|sts)\./.test(nm) ||
+				/^cbi\.(rts|del|rns|cns|cts|sts)\./.test(elNm)
+			);
+			var form = (elem && elem.form) ||
+				(elem && elem.closest ? elem.closest('form') : (typeof window.findParent === 'function' ? window.findParent(elem, 'form') : null));
+			if (!form) {
+				return _origCbiSubmit ? _origCbiSubmit.apply(this, arguments) : false;
+			}
+			if (skipValidation) {
+				if (_origCbiSubmit) return _origCbiSubmit.apply(this, arguments);
+				if (action) form.action = action;
+				if (nm) {
+					var h0 = null;
+					var list0 = form.querySelectorAll('input[type="hidden"]');
+					for (var i0 = 0; i0 < list0.length; i0++) {
+						if (list0[i0].name === nm) { h0 = list0[i0]; break; }
+					}
+					if (!h0) {
+						h0 = document.createElement('input');
+						h0.type = 'hidden';
+						h0.name = nm;
+						form.appendChild(h0);
+					}
+					h0.value = (value != null && value !== '') ? String(value) : '1';
+				}
+				HTMLFormElement.prototype.submit.call(form);
+				return true;
+			}
+
+			var hadAction = form.hasAttribute('action');
+			var prevAction = form.getAttribute('action');
+			if (action) form.action = action;
+
+			var hidden = null;
+			var createdHidden = false;
+			var prevHiddenVal = null;
+			if (nm) {
+				var hiddenList = form.querySelectorAll('input[type="hidden"]');
+				for (var hi = 0; hi < hiddenList.length; hi++) {
+					if (hiddenList[hi].name === nm) {
+						hidden = hiddenList[hi];
+						break;
+					}
+				}
+				if (!hidden) {
+					hidden = document.createElement('input');
+					hidden.type = 'hidden';
+					hidden.name = nm;
+					createdHidden = true;
+					form.appendChild(hidden);
+				} else {
+					prevHiddenVal = hidden.value;
+				}
+				hidden.value = (value != null && value !== '') ? String(value) : '1';
+			}
+
+			var rollback = function () {
+				if (createdHidden && hidden && hidden.parentNode) {
+					hidden.parentNode.removeChild(hidden);
+				} else if (hidden && prevHiddenVal !== null) {
+					hidden.value = prevHiddenVal;
+				}
+				if (action) {
+					if (hadAction && prevAction !== null) form.setAttribute('action', prevAction);
+					else form.removeAttribute('action');
+				}
+			};
+
+			var ev;
+			try {
+				ev = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: elem || null });
+			} catch (e) {
+				ev = document.createEvent('Event');
+				ev.initEvent('submit', true, true);
+				try { ev.submitter = elem || null; } catch (e2) {}
+			}
+			var allowed = form.dispatchEvent(ev);
+			if (!allowed || ev.defaultPrevented) {
+				rollback();
+				return false;
+			}
+
+			HTMLFormElement.prototype.submit.call(form);
+			return true;
+		};
+		wrapped.__pwValidatedCbiSubmit = true;
+		window.cbi_submit = wrapped;
+	}
+	pwInstallValidatedCbiSubmit();
+	document.addEventListener('DOMContentLoaded', pwInstallValidatedCbiSubmit);
+	document.addEventListener('luci-loaded', pwInstallValidatedCbiSubmit);
+
 	// Unicode-codepoint-safe middle ellipsis: preserves flag/region prefix & trailing sequence numbers (01, 02, IEPL-03)
 	window.pwMidEllipsis = function (str, maxLen, headLen, tailLen) {
 		var s = String(str == null ? '' : str).trim();
@@ -975,6 +1077,14 @@
 			cb(false, 'UNSUPPORTED');
 		}
 	};
+
+	function isKwallPageContext() {
+		if (document.getElementById('cbi-kwall') || document.getElementById('cbi-kwall-log') || document.getElementById('cbi-kwall_server')) {
+			return true;
+		}
+		var p = (window.location && window.location.pathname) || '';
+		return p.indexOf('/services/kwall') !== -1;
+	}
 
 	document.addEventListener('keydown', function (ev) {
 		if (ev.isComposing || ev.keyCode === 229) return;
@@ -1648,41 +1758,104 @@
 
 	function pwClearInvalidOnEdit(ev) {
 		var t = ev && ev.target;
-		if (!t || !t.classList) return;
-		if (t.classList.contains('pw-input-invalid') || t.classList.contains('cbi-input-invalid')) {
+		if (!t) return;
+		if (t.classList && (t.classList.contains('pw-input-invalid') || t.classList.contains('cbi-input-invalid'))) {
 			window.pwClearFieldError(t);
+		}
+		var box = t.closest ? t.closest('.cbi-value-field, .pw-sd-field, .pw-dr-field') : null;
+		if (box && box.querySelector('.pw-field-err-msg, .pw-input-invalid')) {
+			box.querySelectorAll('.pw-input-invalid').forEach(function (el) {
+				el.classList.remove('pw-input-invalid');
+				el.removeAttribute('aria-invalid');
+			});
+			box.querySelectorAll('.pw-field-err-msg').forEach(function (m) { m.remove(); });
 		}
 	}
 	document.addEventListener('input', pwClearInvalidOnEdit, true);
 	document.addEventListener('change', pwClearInvalidOnEdit, true);
 
-	function pwInitCbiServerErrorFocus() {
-		var errRow = document.querySelector('.cbi-value.cbi-value-error, .cbi-section-error');
-		var invInp = document.querySelector('.cbi-value-error input:not([type="hidden"]), .cbi-value-error select, .cbi-value-error textarea, .cbi-input-invalid');
-		var target = invInp || errRow;
-		if (!target) return;
-		if (target.closest) {
-			var advRow = target.closest('.cbi-value.pw-adv-hidden');
-			if (advRow && advRow.parentElement) {
-				var colBtn = advRow.parentElement.querySelector('.pw-collapse-btn');
-				if (colBtn) { try { colBtn.click(); } catch (e) {} }
-				advRow.classList.remove('pw-adv-hidden');
-			}
+	// Generic frontend required-star guard for CBI forms: eliminates per-page duplicate JS validators
+	// while preserving 0ms empty-required-field feedback on both "Save" and "Save & Apply".
+	function pwIsCbiRowVisible(row, stopAt) {
+		if (!row || !document.body.contains(row)) return false;
+		if (row.classList.contains('pw-hidden') || row.classList.contains('cbi-value-hidden')) return false;
+		var cur = row;
+		while (cur && cur !== document.body && cur !== stopAt) {
+			if (cur.getAttribute && cur.getAttribute('data-tab-active') === 'false') return false;
+			if (cur.style && cur.style.display === 'none') return false;
+			var cs = window.getComputedStyle ? window.getComputedStyle(cur) : null;
+			if (cs && cs.display === 'none') return false;
+			cur = cur.parentElement;
 		}
-		setTimeout(function () {
-			try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
-			if (invInp && typeof invInp.focus === 'function') {
-				try { invInp.focus({ preventScroll: true }); } catch (e2) { try { invInp.focus(); } catch (e3) {} }
-			}
-		}, 90);
+		return true;
 	}
 
+	function pwHasCbiRowValue(row) {
+		var ctrls = row.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."]');
+		for (var i = 0; i < ctrls.length; i++) {
+			var c = ctrls[i];
+			if (c.type === 'checkbox' || c.type === 'radio') {
+				if (c.checked && String(c.value || '').trim() !== '') return true;
+			} else if (c.tagName === 'SELECT' && c.multiple) {
+				var opts = c.selectedOptions || c.options || [];
+				for (var j = 0; j < opts.length; j++) {
+					if (opts[j].selected && String(opts[j].value || '').trim() !== '') return true;
+				}
+			} else if (String(c.value || '').trim() !== '') {
+				return true;
+			}
+		}
+		var dynItems = row.querySelectorAll('li[data-value]');
+		for (var k = 0; k < dynItems.length; k++) {
+			if (String(dynItems[k].getAttribute('data-value') || '').trim() !== '') return true;
+		}
+		var visTxt = row.querySelector('input[type="text"]:not([readonly]), input[type="password"]:not([readonly]), textarea:not([readonly])');
+		return !!(visTxt && String(visTxt.value || '').trim() !== '');
+	}
+
+	document.addEventListener('submit', function (ev) {
+		var form = ev && ev.target;
+		if (!form || form.tagName !== 'FORM' || form.getAttribute('data-pw-custom-vld') === '1') return;
+		var sub = ev.submitter || document.activeElement;
+		if (sub) {
+			var sn = String(sub.name || '');
+			if (/^cbi\.(cts|rts|rns|cns|sts)\./.test(sn)) return;
+			if (sub.classList && (sub.classList.contains('cbi-button-reset') || sub.classList.contains('cbi-button-add'))) return;
+		}
+		var stars = form.querySelectorAll('.cbi-value > .cbi-value-title .pw-req-star');
+		if (!stars || stars.length === 0) return;
+
+		window.pwClearScopeErrors(form);
+		var errs = [];
+		for (var i = 0; i < stars.length; i++) {
+			var row = stars[i].closest ? stars[i].closest('.cbi-value') : null;
+			if (!row || !pwIsCbiRowVisible(row, form)) continue;
+			if (!pwHasCbiRowValue(row)) {
+				var ttlEl = row.querySelector('.cbi-value-title');
+				var lbl = String((ttlEl && ttlEl.textContent) || '').replace(/\s*\*\s*$/, '').trim();
+				var tip = stars[i].getAttribute('title') || '必填项';
+				var msg = lbl ? (lbl + '：' + tip) : tip;
+				var target = row.querySelector('.lv-dropdown-display, .mv_list_container, .cbi-dropdown, input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea')
+					|| row.querySelector('.cbi-value-field') || row;
+				errs.push({ el: target, msg: msg });
+			}
+		}
+		if (errs.length > 0) {
+			ev.preventDefault();
+			if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+			else ev.stopPropagation();
+			for (var ei = 1; ei < errs.length; ei++) {
+				window.pwMarkFieldError(errs[ei].el, errs[ei].msg);
+			}
+			window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
+		}
+	}, true);
+
 	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', function() { setTimeout(pwInitEphemeralDraftGuard, 80); setTimeout(pwInitCbiServerErrorFocus, 120); });
+		document.addEventListener('DOMContentLoaded', function() { setTimeout(pwInitEphemeralDraftGuard, 80); });
 		document.addEventListener('DOMContentLoaded', boot);
 	} else {
 		boot();
 		setTimeout(pwInitEphemeralDraftGuard, 80);
-		setTimeout(pwInitCbiServerErrorFocus, 120);
 	}
 })();

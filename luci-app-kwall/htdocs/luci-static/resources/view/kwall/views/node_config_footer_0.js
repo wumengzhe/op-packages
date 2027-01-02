@@ -254,6 +254,7 @@ let node_id = "" + __KWL_C_node_config_footer_0.V.sid + "";
 		pwPreviewTimer = setTimeout(window.pwRefreshOutboundPreview, 280);
 	}
 
+	(function() {
 	var _pwCfgName = "" + __KWL_C_node_config_footer_0.V.config + "";
 	var _pwSid = "" + __KWL_C_node_config_footer_0.V.sid + "";
 	var _pwIsSbExt = ("" + __KWL_C_node_config_footer_0.V.is_sb_extended + "") === "1";
@@ -273,47 +274,16 @@ let node_id = "" + __KWL_C_node_config_footer_0.V.sid + "";
 	};
 
 	function pwNormNetStr(raw, mode) {
-		if (raw == null) return "";
-		var s = String(raw).replace(/[\uFEFF\u200B-\u200D\u2060]/g, "").replace(/\u3000/g, " ");
-		s = s.replace(/[\uFF10-\uFF19]/g, function(ch) { return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0); });
-		s = s.replace(/[\uFF0C\u3001]/g, ",").replace(/[\u3002\uFF0E]/g, ".").replace(/\uFF1A/g, ":")
-			.replace(/\uFF1B/g, ";").replace(/\uFF0F/g, "/").replace(/\uFF3B/g, "[").replace(/\uFF3D/g, "]");
-		if (mode === "ports") {
-			return s.replace(/[\u2013\u2014\uFF0D\uFF5E~-]/g, ":").replace(/;/g, ",").replace(/\s+/g, "").replace(/,+/g, ",").replace(/^,|,$/g, "");
-		}
-		return s.trim().replace(/\s+/g, "");
+		return (typeof window.pwNormNetStr === "function") ? window.pwNormNetStr(raw, mode) : String(raw == null ? "" : raw).trim();
 	}
-
 	function pwIsValidHostOrIp(v) {
-		if (!v || /[\s/\\?#@]/.test(v)) return false;
-		if (/^(\d{1,3}\.){3}\d{1,3}$/.test(v)) {
-			return v.split(".").every(function(n) { var x = Number(n); return x >= 0 && x <= 255; });
-		}
-		if (v.indexOf(":") !== -1) {
-			return /^[0-9a-fA-F:.]+$/.test(v) && (v.split(":").length >= 3);
-		}
-		return /^(?=.{1,253}$)(?:[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(v);
+		return (typeof window.pwIsValidHostOrIp === "function") ? window.pwIsValidHostOrIp(v) : !!v;
 	}
-
 	function pwIsIpOnly(v) {
-		if (!v) return false;
-		if (/^(\d{1,3}\.){3}\d{1,3}$/.test(v)) {
-			return v.split(".").every(function(n) { var x = Number(n); return x >= 0 && x <= 255; });
-		}
-		return v.indexOf(":") !== -1 && /^[0-9a-fA-F:.]+$/.test(v) && v.split(":").length >= 3;
+		return (typeof window.pwIsIpLiteral === "function") ? window.pwIsIpLiteral(v) : !!v;
 	}
-
 	function pwB64ByteLen(s) {
-		if (!s || /\s/.test(s)) return -1;
-		var std = s.replace(/-/g, "+").replace(/_/g, "/");
-		if (std.length % 4 === 1) return -1;
-		while (std.length % 4) std += "=";
-		if (!/^[A-Za-z0-9+/]+=*$/.test(std)) return -1;
-		try {
-			return atob(std).length;
-		} catch (e) {
-			return -1;
-		}
+		return (typeof window.pwB64ByteLen === "function") ? window.pwB64ByteLen(s) : -1;
 	}
 
 	function pwIsRowVisible(row) {
@@ -442,59 +412,23 @@ let node_id = "" + __KWL_C_node_config_footer_0.V.sid + "";
 		return null;
 	}
 
-	function pwClearFieldError(f) {
-		if (!f) return;
-		if (f.borderEl && f.borderEl.classList) {
-			f.borderEl.classList.remove("pw-input-invalid", "cbi-input-invalid");
-		}
-		if (f.row) {
-			f.row.classList.remove("cbi-value-error");
-			f.row.querySelectorAll(".pw-field-err-msg").forEach(function(n) { n.remove(); });
-		}
-	}
-
 	function pwClearAllFieldErrors() {
 		var root = document.getElementById("cbi-" + _pwCfgName) || document;
-		root.querySelectorAll(".pw-input-invalid").forEach(function(el) {
-			el.classList.remove("pw-input-invalid");
-		});
-		root.querySelectorAll(".pw-field-err-msg").forEach(function(el) {
-			el.remove();
-		});
+		if (window.pwClearScopeErrors) window.pwClearScopeErrors(root);
 	}
 
 	function pwMarkFieldError(f, msg) {
 		if (!f) return;
-		pwClearFieldError(f);
-		if (f.borderEl && f.borderEl.classList) {
-			f.borderEl.classList.add("pw-input-invalid");
-		}
-		var fieldBox = f.row ? (f.row.querySelector(".cbi-value-field") || f.row) : null;
-		if (fieldBox && msg) {
-			var errDiv = document.createElement("div");
-			errDiv.className = "pw-field-err-msg";
-			errDiv.textContent = "⚠ " + msg;
-			var desc = fieldBox.querySelector(".cbi-value-description");
-			if (desc) fieldBox.insertBefore(errDiv, desc);
-			else fieldBox.appendChild(errDiv);
+		var el = f.borderEl || f.focusEl || f.row;
+		if (el && window.pwMarkFieldError) {
+			window.pwMarkFieldError(el, "⚠ " + msg);
 		}
 	}
 
 	function pwSetReqStar(optKey, isReq) {
 		var f = pwFindField(optKey);
-		if (!f || !f.labelEl) return;
-		var star = f.labelEl.querySelector(".pw-req-star");
-		if (isReq && f.visible) {
-			if (!star) {
-				star = document.createElement("span");
-				star.className = "pw-req-star";
-				star.textContent = "*";
-				star.title = _kwlT("Required field");
-				f.labelEl.appendChild(star);
-			}
-		} else if (star) {
-			star.remove();
-		}
+		if (!f || !f.labelEl || !window.pwSetReqStar) return;
+		window.pwSetReqStar(f.labelEl, !!(isReq && f.visible), _kwlT("Required field"));
 	}
 
 	function pwSyncNodeFormUX() {
@@ -943,6 +877,7 @@ let node_id = "" + __KWL_C_node_config_footer_0.V.sid + "";
 
 		var cbiForm = document.querySelector('form[name="cbi"]') || (document.getElementById("cbi-" + _pwCfgName) && document.getElementById("cbi-" + _pwCfgName).closest("form"));
 		if (cbiForm) {
+			cbiForm.setAttribute("data-pw-custom-vld", "1");
 			cbiForm.addEventListener("submit", function(ev) {
 				var sub = ev.submitter;
 				if (sub && sub.name && sub.name.indexOf("cbi.rts.") === 0) return;
@@ -954,18 +889,7 @@ let node_id = "" + __KWL_C_node_config_footer_0.V.sid + "";
 			}, true);
 		}
 
-		setTimeout(function() {
-			pwSyncNodeFormUX();
-			var srvErr = document.querySelector(".cbi-value-error, .cbi-error, .cbi-input-invalid");
-			if (srvErr) {
-				var errRow = (srvErr.closest && srvErr.closest(".cbi-value")) || srvErr;
-				try { errRow.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
-				var errInp = errRow.querySelector && errRow.querySelector("input:not([type='hidden']):not([type='button']), select, textarea");
-				if (errInp && errInp.focus) {
-					try { errInp.focus({ preventScroll: true }); } catch (e2) {}
-				}
-			}
-		}, 90);
+		setTimeout(pwSyncNodeFormUX, 90);
 
 		const draftMetaKey = "kwall:draftMeta:" + __KWL_C_node_config_footer_0.V.sid + "";
 		try {
@@ -1050,3 +974,4 @@ let node_id = "" + __KWL_C_node_config_footer_0.V.sid + "";
 			});
 		});
 	});
+	})();

@@ -19,22 +19,3 @@
 		white-space: pre;
 		color: inherit;
 	}
-	.pw-req-star {
-		color: #ef4444;
-		font-weight: 700;
-		margin-left: 3px;
-		font-size: 13px;
-		line-height: 1;
-		user-select: none;
-	}
-	.pw-input-invalid {
-		border-color: #ef4444 !important;
-		box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.16) !important;
-	}
-	.pw-field-err-msg {
-		margin-top: 4px;
-		font-size: 12px;
-		line-height: 1.4;
-		color: #ef4444;
-		font-weight: 500;
-	}

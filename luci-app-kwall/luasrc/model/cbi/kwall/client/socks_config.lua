@@ -281,18 +281,11 @@ do
 		local i18n_j = (api.jsonc.stringify({
 			sec = sec_id,
 			req_tip = translate("Required field"),
-			port_err = translate("Port must be between 1 and 65535."),
-			same_err = translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port."),
-			user_empty = translate("Username cannot be empty when authentication is enabled."),
-			user_char = translate("Username cannot contain spaces, colons (:), or control characters."),
-			pass_empty = translate("Password cannot be empty when authentication is enabled."),
-			pass_char = translate("Password cannot contain control characters."),
 		}) or "{}"):gsub("</", "<\\/")
 		return [[<script type="text/javascript">(function(){
 			var C = ]] .. i18n_j .. [[;
 			function row(opt) { return document.getElementById("cbi-kwall-" + C.sec + "-" + opt); }
 			function ctrl(opt) { var r = row(opt); return r ? r.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select') : null; }
-			function vis(r) { return !!(r && r.style.display !== "none" && !r.classList.contains("cbi-value-hidden") && r.offsetParent !== null); }
 			function star(opt, on) { var r = row(opt); var t = r && r.querySelector(".cbi-value-title"); if (t && window.pwSetReqStar) window.pwSetReqStar(t, on, C.req_tip); }
 			function syncStars() {
 				star("port", true);
@@ -303,51 +296,13 @@ do
 				star("username", authOn);
 				star("password", authOn);
 			}
-			function onSubmit(ev) {
-				var form = ev.target;
-				var sub = ev.submitter || document.activeElement;
-				if (sub && sub.classList && sub.classList.contains("cbi-button-reset")) return;
-				if (window.pwClearScopeErrors) window.pwClearScopeErrors(form);
-				var errs = [];
-				var pEl = ctrl("port");
-				var pStr = window.pwNormNetStr ? window.pwNormNetStr(pEl ? pEl.value : "", "port") : (pEl ? pEl.value.trim() : "");
-				if (pEl && pEl.value !== pStr) pEl.value = pStr;
-				var pn = Number(pStr);
-				if (!pStr || !/^\d+$/.test(pStr) || pn < 1 || pn > 65535) errs.push({ el: pEl, msg: C.port_err });
-				var sepC = ctrl("_enable_http");
-				if (sepC && sepC.checked && vis(row("http_port"))) {
-					var hpEl = ctrl("http_port");
-					var hpStr = window.pwNormNetStr ? window.pwNormNetStr(hpEl ? hpEl.value : "", "port") : (hpEl ? hpEl.value.trim() : "");
-					if (hpEl && hpEl.value !== hpStr) hpEl.value = hpStr;
-					var hpn = Number(hpStr);
-					if (!hpStr || !/^\d+$/.test(hpStr) || hpn < 1 || hpn > 65535) errs.push({ el: hpEl, msg: C.port_err });
-					else if (hpn === pn) errs.push({ el: hpEl, msg: C.same_err });
-				}
-				var authC = ctrl("enable_auth");
-				if (authC && authC.checked) {
-					var uEl = ctrl("username"), pwEl = ctrl("password");
-					var uv = (uEl && uEl.value || "").trim();
-					var pv = String(pwEl && pwEl.value || "");
-					if (!uv) errs.push({ el: uEl, msg: C.user_empty });
-					else if (uv.indexOf(":") !== -1 || /[\x00-\x1f\x7f\s]/.test(uv)) errs.push({ el: uEl, msg: C.user_char });
-					if (!pv.trim()) errs.push({ el: pwEl, msg: C.pass_empty });
-					else if (/[\x00-\x1f\x7f]/.test(pv)) errs.push({ el: pwEl, msg: C.pass_char });
-				}
-				if (errs.length > 0) {
-					ev.preventDefault();
-					ev.stopPropagation();
-					for (var i = 1; i < errs.length; i++) if (window.pwMarkFieldError) window.pwMarkFieldError(errs[i].el, errs[i].msg);
-					if (window.pwFocusFieldError) window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
-					return false;
-				}
-			}
 			function init() {
 				syncStars();
 				var f = document.querySelector("form");
 				if (f && f.getAttribute("data-pw-sk-vld") !== "1") {
 					f.setAttribute("data-pw-sk-vld", "1");
 					f.addEventListener("change", function() { setTimeout(syncStars, 20); }, true);
-					f.addEventListener("submit", onSubmit, true);
+					document.addEventListener("dependency-update", function() { setTimeout(syncStars, 10); });
 				}
 			}
 			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function() { setTimeout(init, 50); });

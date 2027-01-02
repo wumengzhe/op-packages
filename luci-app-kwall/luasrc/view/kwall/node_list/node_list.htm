@@ -164,7 +164,6 @@ end -%>
 			<input class="btn cbi-button cbi-button-neutral" type="button" onclick="dup_nodes_div.open()" value="<%:Deduplicate Nodes%>" />
 			<button class="btn cbi-button cbi-button-neutral" type="button" onclick="window.pwSelectFailedNodes()" title="<%:Select all nodes in the current group whose TCPing or URL Test timed out / failed%>">⚠ <%:Select Failed%></button>
 			<button class="btn cbi-button cbi-button-neutral" type="button" onclick="window.pwCleanTimeoutNodes(this)" title="<%:Remove nodes that failed URL Test / TCPing while automatically protecting active, referenced, and ★ favorite nodes%>">🧹 <%:Clean Timed-Out%></button>
-			<button class="btn cbi-button cbi-button-neutral" type="button" onclick="window.pwLocateActiveNode()" title="<%:Jump to the currently active or selected node across groups%>">🎯 <%:Locate Active%></button>
 			<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
 		</div>
 		<input type="hidden" name="pw_nl_view_mode" id="pw_nl_view_mode_inp" value="<%=init_nl_view_mode%>" />

@@ -1010,7 +1010,7 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	position: sticky;
 	top: var(--pw-sticky-top, 0px);
 	z-index: 18;
-	background: var(--pw-card-bg, #ffffff);
+	background: var(--s2, var(--pw-card-bg, #f6f9fd));
 	backdrop-filter: blur(8px);
 }
 

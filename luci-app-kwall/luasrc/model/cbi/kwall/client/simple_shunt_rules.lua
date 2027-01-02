@@ -606,17 +606,11 @@ do
 	ux.cfgvalue = function()
 		local cfg_j = (api.jsonc.stringify({
 			sec = arg[1],
-			is_new = is_new_shunt_draft and true or false,
 			req_tip = translate("Required field"),
-			rmk_err = translate("Remark cannot be empty."),
-			kw_err = translate("Dynamic Match Keywords cannot be empty when Custom Keyword Auto-Pool is selected."),
-			port_err = translate("Invalid port or port range (e.g. 80,443,1000:2000)"),
-			cond_err = translate("Please configure at least one matching condition (rule sets, domains, IP/CIDR, source devices, inbound, protocol, or port)."),
 		}) or "{}"):gsub("</", "<\\/")
 		return [[<script type="text/javascript">(function(){
 			var C = ]] .. cfg_j .. [[;
 			function row(opt) { return document.getElementById("cbi-kwall-" + C.sec + "-" + opt); }
-			function ctrl(opt) { var r = row(opt); return r ? r.querySelector('input:not([type="hidden"]):not([type="button"]):not([type="submit"]), select, textarea') : null; }
 			function readNode() {
 				var r = row("node");
 				if (!r) return "";
@@ -631,49 +625,6 @@ do
 				star("node", true);
 				star("auto_keyword", readNode() === "_auto_keyword");
 			}
-			function hasRowAnyValue(opt) {
-				var r = row(opt);
-				if (!r) return false;
-				var chks = r.querySelectorAll('input[type="checkbox"]:checked');
-				if (chks.length > 0) return true;
-				var items = r.querySelectorAll('input[type="hidden"][name^="cbid.kwall."], li[data-value]');
-				for (var i = 0; i < items.length; i++) {
-					if ((items[i].getAttribute("data-value") || items[i].value || "").trim()) return true;
-				}
-				var ta = r.querySelector('textarea, input[type="text"]');
-				if (!ta) return false;
-				return ta.value.split(/\r?\n/).some(function(l) { var t = l.trim(); return t !== "" && t.charAt(0) !== "#"; });
-			}
-			function onSubmit(ev) {
-				var sub = ev.submitter || document.activeElement;
-				if (sub && ((sub.name && (sub.name.indexOf("cbi.cts.") === 0 || sub.name.indexOf("cbi.rts.") === 0)) || (sub.classList && (sub.classList.contains("cbi-button-reset") || sub.classList.contains("cbi-button-add"))))) return;
-				var form = ev.target;
-				if (window.pwClearScopeErrors) window.pwClearScopeErrors(form);
-				var errs = [];
-				var rmkC = ctrl("remarks");
-				if (rmkC && !rmkC.value.trim()) errs.push({ el: rmkC, msg: C.rmk_err });
-				if (readNode() === "_auto_keyword") {
-					var kwC = ctrl("auto_keyword");
-					if (kwC && !kwC.value.trim()) errs.push({ el: kwC, msg: C.kw_err });
-				}
-				var pC = ctrl("port");
-				if (pC && pC.value.trim()) {
-					var normP = window.pwNormNetStr ? window.pwNormNetStr(pC.value, "ports") : pC.value.trim();
-					pC.value = normP;
-					if (normP && window.pwIsValidPortSpec && !window.pwIsValidPortSpec(normP)) errs.push({ el: pC, msg: C.port_err });
-				}
-				if (C.is_new) {
-					var hasCond = ["rule_sets", "rule_set_urls", "domains", "ip_cidrs", "sources", "inbound", "protocol", "port"].some(hasRowAnyValue);
-					if (!hasCond) errs.push({ el: ctrl("domains") || rmkC, msg: C.cond_err });
-				}
-				if (errs.length > 0) {
-					ev.preventDefault();
-					ev.stopPropagation();
-					for (var i = 1; i < errs.length; i++) if (window.pwMarkFieldError) window.pwMarkFieldError(errs[i].el, errs[i].msg);
-					if (window.pwFocusFieldError) window.pwFocusFieldError(errs[0].el, errs[0].msg, { toast: true });
-					return false;
-				}
-			}
 			function init() {
 				syncStars();
 				var f = document.querySelector("form");
@@ -681,7 +632,6 @@ do
 					f.setAttribute("data-pw-spl-vld", "1");
 					f.addEventListener("change", function() { setTimeout(syncStars, 20); }, true);
 					f.addEventListener("click", function() { setTimeout(syncStars, 30); }, true);
-					f.addEventListener("submit", onSubmit, true);
 				}
 			}
 			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function() { setTimeout(init, 50); });
